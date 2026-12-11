@@ -19,10 +19,16 @@ def ffmpeg_executable():
         return found
     raise RuntimeError("No encuentro FFmpeg. Instala FFmpeg o usa la distribución completa de ShortsAI.")
 
-def detectar_silencios(video, duracion, log=print, umbral_db=-38, minimo=1.2):
-    cmd = [ffmpeg_executable(), "-hide_banner", "-i", str(video), "-vn", "-af",
-           f"silencedetect=noise={float(umbral_db):.1f}dB:d={float(minimo):.2f}", "-f", "null", "-"]
+def detectar_silencios(video, duracion, log=print, umbral_db=-38, minimo=1.2, audio_stream_index=1):
+    ffmpeg = ffmpeg_executable()
+    filtro = f"silencedetect=noise={float(umbral_db):.1f}dB:d={float(minimo):.2f}"
+    cmd = [ffmpeg, "-hide_banner", "-i", str(video), "-map", f"0:a:{int(audio_stream_index)}",
+           "-vn", "-af", filtro, "-f", "null", "-"]
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if p.returncode != 0 and int(audio_stream_index) != 0:
+        log("No se encontró la pista de micrófono esperada; se analizará la pista de audio 1.")
+        cmd[cmd.index("-map") + 1] = "0:a:0"
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode not in (0, 1):
         raise RuntimeError("Falló la detección de silencios: " + p.stderr[-1000:])
     starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", p.stderr)]
