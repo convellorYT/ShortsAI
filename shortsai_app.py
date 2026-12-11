@@ -271,8 +271,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 token = ass_escape(item["word"])
                 if j == idx:
                     token = (
-                        r"{\c" + highlight_color + r"\fscx118\fscy118\t(0,90,\fscx100\fscy100)}"
-                        + token + r"{\c" + text_color + r"\fscx100\fscy100}"
+                        r"{\c" + highlight_color + "&" + r"\fscx118\fscy118\t(0,90,\fscx100\fscy100)}"
+                        + token + r"{\c" + text_color + "&" + r"\fscx100\fscy100}"
                     )
                 (line1_tokens if j < midpoint else line2_tokens).append(token)
             caption = " ".join(line1_tokens)
