@@ -41,3 +41,11 @@ La primera actualización requiere conexión a Internet. Mantén ShortsAI cerrad
 ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-Whisper, (2) actividad visual estimada comparando fotogramas muestreados a 1 fps y (3) energía/picos de audio medidos en bloques de medio segundo. Las ventanas se puntúan combinando estas señales; Gameplay da algo más de peso a la actividad visual y Vlog a la dinámica de audio. El análisis se ejecuta sobre toda la grabación y no requiere una API externa ni una clave.
 
 **Limitación importante:** esta versión no reconoce semánticamente objetos o acciones concretas. No puede afirmar que un cambio visual sea un choque, una explosión, una eliminación o una expresión facial, ni clasificar si una voz expresa alegría o enfado. Detecta actividad y cambios audiovisuales que ayudan a priorizar momentos; la interpretación semántica avanzada requiere un modelo de visión/audio adicional. La selección por transcripción sigue aportando contexto lingüístico.
+
+## Modos de edición horizontal (0.4.0)
+
+- **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y quemar subtítulos sincronizados.
+- **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.
+- **Selección manual:** muestra una lista de momentos puntuados para incluir o excluir antes de montar el vídeo.
+
+Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector se basa en el nivel del audio mezclado: música, ruido de fondo o un micrófono abierto pueden impedir que una pausa de voz se detecte como silencio. Revisa el resultado, especialmente en grabaciones con música. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
