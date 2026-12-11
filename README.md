@@ -1,34 +1,39 @@
 # ShortsAI
 
-Aplicación de escritorio para analizar grabaciones de vídeo y generar clips verticales con subtítulos.
+Aplicación de escritorio para analizar grabaciones y generar clips verticales con subtítulos configurables.
+
+## Funciones actuales
+
+- Perfiles Automático, Gameplay, Vlog y General.
+- Encuadre con webcam arriba/abajo o vídeo adaptado a vertical.
+- Selección de duración y cantidad de clips.
+- Editor de subtítulos: fuente, tamaño, colores, contorno, sombra, posición, fondo y estilo de animación.
+- Transcripción con Faster-Whisper y aceleración CUDA cuando el equipo la admite.
+- Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
 
 ## Requisitos
 
 - Windows 10/11 de 64 bits.
-- Python 3.13 (la instalación actual del proyecto utiliza este entorno).
+- Python 3.13 y entorno virtual en `.venv`.
 - FFmpeg y FFprobe disponibles en PATH.
-- Entorno virtual creado en `.venv`.
+- Dependencias de `requirements.txt`.
 
 ## Instalación inicial
 
-1. Clona o descarga este repositorio en una carpeta local.
-2. Crea el entorno virtual:
-   ```powershell
-   py -3.13 -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install --upgrade pip
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-3. Comprueba que FFmpeg y FFprobe funcionan desde PowerShell.
-4. Inicia con `Iniciar ShortsAI.bat`.
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-## Datos locales
-
-Los vídeos, transcripciones, resultados, modelos, CUDA DLLs y configuraciones locales no forman parte del repositorio. Se mantienen en el equipo del usuario.
+Después, inicia ShortsAI con `Iniciar ShortsAI.bat`.
 
 ## Actualizaciones
 
-El canal de actualizaciones se preparará mediante manifiesto versionado y un actualizador independiente. Hasta que se publique una versión estable del actualizador, no se debe reemplazar la instalación existente automáticamente.
+La aplicación descarga el actualizador desde este repositorio si todavía no está instalado. El actualizador consulta `latest.json`, descarga únicamente los archivos enumerados, crea una copia de seguridad en `backups\` y reemplaza los archivos de código. No modifica `.venv`, `cuda-libs`, vídeos, transcripciones ni resultados.
 
-## Estado
+La primera actualización requiere conexión a Internet. Mantén ShortsAI cerrado mientras el actualizador trabaja.
 
-Código base inicial. Las funciones de selección se apoyan principalmente en transcripción y heurísticas; no debe interpretarse como comprensión visual completa de las escenas.
+## Limitaciones conocidas
+
+La selección de momentos actual se basa en transcripción y heurísticas. La comprensión visual avanzada de escenas (choques, explosiones, jugadas o eventos visuales) todavía no está implementada.
