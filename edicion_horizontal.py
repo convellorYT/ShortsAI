@@ -124,7 +124,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     graph_path = None
     try:
         fd, graph_path = tempfile.mkstemp(prefix="sai_", suffix=".txt")
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as graph_file:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as graph_file:
             graph_file.write(";".join(filtros))
 
         ffmpeg = ffmpeg_executable()
