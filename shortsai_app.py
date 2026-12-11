@@ -11,6 +11,8 @@ import queue
 import shutil
 import subprocess
 import threading
+import time
+import re
 import sys
 import urllib.request
 import webbrowser
@@ -430,11 +432,22 @@ class ShortsAIApp:
         self.last_results = None
         self.log_file = None
         self.log_lock = threading.Lock()
+        self.progress_total = 0.0
+        self.progress_started = None
         self._build_ui()
         self.root.after(100, self._poll)
 
     def log(self, message):
         line = str(message)
+        # Extrae el timestamp de FFmpeg para estimar porcentaje y tiempo restante.
+        match = re.search(r"\btime=(\d+):(\d+):(\d+(?:\.\d+)?)", line)
+        if match and self.progress_total > 0 and self.progress_started is not None:
+            hours, minutes, seconds = match.groups()
+            current = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+            fraction = min(1.0, max(0.0, current / self.progress_total))
+            elapsed = max(0.1, time.monotonic() - self.progress_started)
+            remaining = elapsed * (1.0 - fraction) / max(fraction, 0.001)
+            self.events.put(("progress", (fraction, remaining)))
         # Persistimos cada línea para que el progreso de FFmpeg no haga perder datos.
         log_path = self.log_file
         if log_path:
@@ -543,7 +556,7 @@ class ShortsAIApp:
         self.generate_button.pack(fill="x", pady=(8, 8), ipady=7)
         self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
 
-        self.progress = ttk.Progressbar(main, mode="indeterminate")
+        self.progress = ttk.Progressbar(main, mode="determinate", maximum=100)
         self.progress.pack(fill="x")
         ttk.Label(main, textvariable=self.status_var).pack(anchor="w", pady=(5, 8))
         ttk.Label(main, text="Registro de actividad", font=("Segoe UI", 10, "bold")).pack(anchor="w")
@@ -710,7 +723,10 @@ class ShortsAIApp:
             return
         self.generate_button.config(state="disabled")
         self.update_button.config(state="disabled")
-        self.progress.start(12)
+        self.progress.stop()
+        self.progress.configure(mode="determinate", maximum=100, value=0)
+        self.progress_total = 0.0
+        self.progress_started = None
         self.status_var.set("Preparando análisis...")
         settings = {
             "mode": ("Shorts verticales" if self.notebook.index("current") == 0 else self.horizontal_mode_var.get()), "horizontal_choice": self.horizontal_choice_var.get(),
@@ -748,6 +764,9 @@ class ShortsAIApp:
                 silencios = detectar_silencios(video, duration, self.log, float(settings["silence_db"]), float(settings["silence_min"]))
                 tramos = intervalos_conservados(duration, silencios, float(settings["silence_padding"]))
                 output = workdir / f"{video.stem}_sin_silencios.mp4"
+                self.progress_total = sum(max(0.0, float(end) - float(start)) for start, end in tramos)
+                self.progress_started = time.monotonic()
+                self.events.put(("progress", (0.0, 0.0)))
                 renderizar_intervalos(video, tramos, output, self.log)
                 if settings["subtitles"]:
                     self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
@@ -781,7 +800,11 @@ class ShortsAIApp:
                         raise RuntimeError("No has seleccionado ningún momento.")
                 (workdir / "momentos_seleccionados.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
                 output = workdir / f"{video.stem}_mejores_momentos_horizontal.mp4"
-                renderizar_intervalos(video, [(float(x["start"]), float(x["end"])) for x in candidates], output, self.log)
+                selected_intervals = [(float(x["start"]), float(x["end"])) for x in candidates]
+                self.progress_total = sum(max(0.0, end - start) for start, end in selected_intervals)
+                self.progress_started = time.monotonic()
+                self.events.put(("progress", (0.0, 0.0)))
+                renderizar_intervalos(video, selected_intervals, output, self.log)
                 if settings["subtitles"]:
                     final_transcript, _ = transcribir_video(output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
@@ -810,7 +833,21 @@ class ShortsAIApp:
         try:
             while True:
                 kind, value = self.events.get_nowait()
-                if kind == "log":
+                if kind == "progress":
+                    fraction, remaining = value
+                    self.progress.configure(value=fraction * 100)
+                    if fraction <= 0:
+                        self.status_var.set("Preparando montaje horizontal...")
+                    else:
+                        percent = int(fraction * 100)
+                        if remaining >= 3600:
+                            eta = f"{int(remaining // 3600)} h {int((remaining % 3600) // 60)} min"
+                        elif remaining >= 60:
+                            eta = f"{int(remaining // 60)} min {int(remaining % 60)} s"
+                        else:
+                            eta = f"{int(remaining)} s"
+                        self.status_var.set(f"Montando vídeo: {percent}% · Tiempo restante aprox.: {eta}")
+                elif kind == "log":
                     self.log_box.config(state="normal")
                     self.log_box.insert("end", value + "\n")
                     self.log_box.see("end")
@@ -838,7 +875,8 @@ class ShortsAIApp:
                     ttk.Button(buttons, text="Cancelar", command=cancel_review).pack(side="right", padx=8)
                     dialog.protocol("WM_DELETE_WINDOW", cancel_review)
                 elif kind == "done":
-                    self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
+                    self.progress.stop(); self.progress.configure(value=100)
+                    self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Proceso terminado correctamente.")
                     self.last_results = value
                     log_path = Path(value).parent / "registro_proceso.txt"
@@ -851,6 +889,7 @@ class ShortsAIApp:
                     )
                 elif kind == "error":
                     self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
+                    self.progress.configure(value=0)
                     self.status_var.set("Se ha producido un error.")
                     self.log_box.config(state="normal")
                     self.log_box.insert("end", "\nERROR: " + value + "\n")
