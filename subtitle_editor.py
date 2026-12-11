@@ -5,7 +5,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, colorchooser
 
-CONFIG_PATH = Path(__file__).resolve().parent / "config_subtitulos.json"
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent\nCONFIG_PATH = APP_DIR / "config_subtitulos.json"
 
 DEFAULTS = {
     "font": "Arial",
