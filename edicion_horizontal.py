@@ -110,7 +110,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as graph_file:
             graph_file.write(";".join(filtros))
         cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video),
-               "-filter_complex_script", graph_path, "-map", "[outv]"]
+               "-/filter_complex", graph_path, "-map", "[outv]"]
         for track in range(audio_count):
             cmd += ["-map", f"[outa{track}]"]
         cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
