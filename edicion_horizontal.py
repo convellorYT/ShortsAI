@@ -156,7 +156,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     # La expresión se guarda en un archivo para evitar límites de longitud
     # de la línea de comandos. Comas escapadas son sintaxis de FFmpeg.
     ranges = "+".join(
-        f"between(t\\,{start:.6f}\\,{end:.6f})" for start, end in merged
+        f"gte(t\\,{start:.6f})*lt(t\\,{end:.6f})" for start, end in merged
     )
     graph = [
         f"[0:v:0]select='{ranges}',setpts=N/({fps:.8f}*TB)[vout]"
