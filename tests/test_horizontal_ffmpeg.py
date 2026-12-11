@@ -23,13 +23,17 @@ def main():
         output = root / "output_two_audio.mp4"
         run([
             ffmpeg_executable(), "-y", "-hide_banner",
-            "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=4",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
-            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=4",
+            "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=50",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=50",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=50",
             "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)
         ])
-        intervals = [(i * 0.15, i * 0.15 + 0.10) for i in range(26)]
+
+        # Stress test: 500 cortes independientes en una grabación de 50 s.
+        # Cada intervalo conserva un fotograma a 25 fps aproximadamente y
+        # ambas pistas de audio deben mantener el mismo montaje temporal.
+        intervals = [(i * 0.1, i * 0.1 + 0.04) for i in range(500)]
         renderizar_intervalos(source, intervals, output, log=print)
         probe = run([
             ffprobe_executable(), "-v", "error", "-show_entries",
@@ -39,8 +43,8 @@ def main():
         audio_tracks = [x for x in data.get("streams", []) if x.get("codec_type") == "audio"]
         duration = float(data.get("format", {}).get("duration", 0))
         assert len(audio_tracks) == 2, f"Se esperaban 2 pistas de audio y hay {len(audio_tracks)}"
-        assert 2.2 <= duration <= 3.0, f"Duración inesperada del montaje por bloques: {duration}"
-        print(f"OK: montaje horizontal {duration:.2f}s con {len(audio_tracks)} pistas de audio.")
+        assert 18.0 <= duration <= 22.0, f"Duración inesperada del montaje de 500 cortes: {duration}"
+        print(f"OK: montaje de 500 cortes {duration:.2f}s con {len(audio_tracks)} pistas de audio.")
 
 
 if __name__ == "__main__":
