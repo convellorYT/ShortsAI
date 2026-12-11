@@ -29,7 +29,7 @@ def main():
             "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)
         ])
-        renderizar_intervalos(source, [(0.0, 0.8), (1.2, 2.0)], output, log=print)
+        intervals = [(i * 0.15, i * 0.15 + 0.10) for i in range(26)]\n        renderizar_intervalos(source, intervals, output, log=print)
         probe = run([
             ffprobe_executable(), "-v", "error", "-show_entries",
             "stream=codec_type:format=duration", "-of", "json", str(output)
@@ -38,7 +38,7 @@ def main():
         audio_tracks = [x for x in data.get("streams", []) if x.get("codec_type") == "audio"]
         duration = float(data.get("format", {}).get("duration", 0))
         assert len(audio_tracks) == 2, f"Se esperaban 2 pistas de audio y hay {len(audio_tracks)}"
-        assert 1.4 <= duration <= 1.8, f"Duración inesperada del montaje: {duration}"
+        assert 2.2 <= duration <= 3.0, f"Duración inesperada del montaje por bloques: {duration}"
         print(f"OK: montaje horizontal {duration:.2f}s con {len(audio_tracks)} pistas de audio.")
 
 
