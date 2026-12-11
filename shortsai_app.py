@@ -510,7 +510,10 @@ class ShortsAIApp:
         if not video.is_file():
             messagebox.showerror("Vídeo no válido", "Selecciona un vídeo existente.")
             return
-        try:\n            ffmpeg_path()\n            ffprobe_path()\n        except RuntimeError:
+        try:
+            ffmpeg_path()
+            ffprobe_path()
+        except RuntimeError:
             messagebox.showerror("FFmpeg", "No encuentro ffmpeg y ffprobe en el PATH.")
             return
         self.generate_button.config(state="disabled")
