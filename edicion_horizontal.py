@@ -180,34 +180,34 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         )
         merged = compacted
 
-    # No usar select/aselect con una expresión OR gigantesca: FFmpeg intenta
-    # analizarla como un árbol enorme y puede agotar memoria incluso con 500
-    # intervalos. En su lugar, recortar cada tramo con trim/atrim y unirlos
-    # mediante el filtro concat, manteniendo el mismo orden para vídeo y audio.
-    graph = []
-    concat_inputs = []
-    for segment_index, (start, end) in enumerate(merged):
-        video_label = f"v{segment_index}"
-        graph.append(
-            f"[0:v:0]trim=start={start:.6f}:end={end:.6f},"
-            f"setpts=PTS-STARTPTS[{video_label}]"
-        )
-        concat_inputs.append(f"[{video_label}]")
-        for audio_index in range(len(audio_streams)):
-            audio_label = f"a{audio_index}_{segment_index}"
-            graph.append(
-                f"[0:a:{audio_index}]atrim=start={start:.6f}:end={end:.6f},"
-                f"asetpts=PTS-STARTPTS[{audio_label}]"
-            )
-            concat_inputs.append(f"[{audio_label}]")
+    # Una sola pasada de decodificación: select/aselect reciben una búsqueda
+    # binaria equilibrada sobre los intervalos, no una cadena OR lineal. La
+    # expresión lineal creaba un árbol profundamente anidado y FFmpeg agotaba
+    # memoria al analizar cientos de cortes. El árbol equilibrado mantiene
+    # profundidad O(log n) y evita cientos de filtros trim/atrim concurrentes.
+    def _balanced_interval_expr(items):
+        def build(lo, hi):
+            if lo >= hi:
+                return "0"
+            if hi - lo == 1:
+                start, end = items[lo]
+                return f"gte(t\\,{start:.6f})*lt(t\\,{end:.6f})"
+            mid = (lo + hi) // 2
+            pivot = (items[mid][0] + items[mid - 1][1]) / 2.0
+            left = build(lo, mid)
+            right = build(mid, hi)
+            return f"if(lt(t\\,{pivot:.6f})\\,{left}\\,{right})"
+        return build(0, len(items))
 
+    expression = _balanced_interval_expr(merged)
+    graph = [
+        f"[0:v:0]select='{expression}',setpts=N/({fps:.8f}*TB)[vout]"
+    ]
+    for audio_index in range(len(audio_streams)):
+        graph.append(
+            f"[0:a:{audio_index}]aselect='{expression}',asetpts=N/SR/TB[aout{audio_index}]"
+        )
     audio_count = len(audio_streams)
-    concat_outputs = ["[vout]"] + [f"[aout{i}]" for i in range(audio_count)]
-    graph.append(
-        "".join(concat_inputs)
-        + f"concat=n={len(merged)}:v=1:a={audio_count}"
-        + "".join(concat_outputs)
-    )
 
     ffmpeg = ffmpeg_executable()
     usar_nvenc = _nvenc_disponible(ffmpeg)
