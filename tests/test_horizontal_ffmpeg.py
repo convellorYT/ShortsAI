@@ -29,7 +29,8 @@ def main():
             "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)
         ])
-        intervals = [(i * 0.15, i * 0.15 + 0.10) for i in range(26)]\n        renderizar_intervalos(source, intervals, output, log=print)
+        intervals = [(i * 0.15, i * 0.15 + 0.10) for i in range(26)]
+        renderizar_intervalos(source, intervals, output, log=print)
         probe = run([
             ffprobe_executable(), "-v", "error", "-show_entries",
             "stream=codec_type:format=duration", "-of", "json", str(output)
