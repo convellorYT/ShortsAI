@@ -403,7 +403,8 @@ class ShortsAIApp:
         bottom = ttk.Frame(main); bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
         ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
-        ttk.Button(bottom, text="Buscar actualizaciones", command=self.check_updates).pack(side="right", padx=(0, 8))
+        self.update_button = ttk.Button(bottom, text="Buscar actualizaciones", command=self.check_updates)
+        self.update_button.pack(side="right", padx=(0, 8))
 
     def edit_subtitles(self):
         updated = open_editor(self.root, self.subtitle_style)
@@ -448,6 +449,7 @@ class ShortsAIApp:
             messagebox.showerror("FFmpeg", "No encuentro ffmpeg y ffprobe en el PATH.")
             return
         self.generate_button.config(state="disabled")
+        self.update_button.config(state="disabled")
         self.progress.start(12)
         self.status_var.set("Preparando análisis...")
         settings = {
@@ -493,12 +495,12 @@ class ShortsAIApp:
                     self.log_box.see("end")
                     self.log_box.config(state="disabled")
                 elif kind == "done":
-                    self.progress.stop(); self.generate_button.config(state="normal")
+                    self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Proceso terminado correctamente.")
                     self.last_results = value
                     messagebox.showinfo("ShortsAI", f"Shorts generados en:\n{value}")
                 elif kind == "error":
-                    self.progress.stop(); self.generate_button.config(state="normal")
+                    self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Se ha producido un error.")
                     self.log_box.config(state="normal")
                     self.log_box.insert("end", "\nERROR: " + value + "\n")
