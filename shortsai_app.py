@@ -450,7 +450,11 @@ class ShortsAIApp:
         main = ttk.Frame(self.root, padding=16)
         main.pack(fill="both", expand=True)
 
-        ttk.Label(main, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(anchor="w")
+        header = ttk.Frame(main)
+        header.pack(fill="x", pady=(0, 2))
+        ttk.Label(header, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(side="left")
+        self.update_button = ttk.Button(header, text="Actualizar ShortsAI", command=self.check_updates)
+        self.update_button.pack(side="right", padx=(8, 0), pady=(4, 0))
         ttk.Label(main, text="Elige qué tipo de edición quieres realizar.").pack(anchor="w", pady=(0, 12))
 
         source = ttk.LabelFrame(main, text="Vídeo de entrada", padding=10)
@@ -549,8 +553,6 @@ class ShortsAIApp:
         bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
         ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
-        self.update_button = ttk.Button(bottom, text="Actualizar ShortsAI", command=self.check_updates)
-        self.update_button.pack(side="right", padx=(0, 8))
 
     def _tab_changed(self, _event=None):
         if not hasattr(self, "notebook"):
