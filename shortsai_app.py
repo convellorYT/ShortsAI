@@ -5,6 +5,7 @@ import os
 import json
 import hashlib
 import tempfile
+import traceback
 import zipfile
 import queue
 import shutil
@@ -24,6 +25,12 @@ from subtitle_editor import open_editor, load_settings
 from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo
 
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+# Los resultados de la versión portable se guardan en una ruta corta y escribible.
+if os.name == "nt" and getattr(sys, "frozen", False):
+    USER_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ShortsAI"
+else:
+    USER_DATA_DIR = APP_DIR
+RESULTS_DIR = USER_DATA_DIR / "resultados"
 FPS = 60
 OUTPUT_W, OUTPUT_H = 1080, 1920
 
@@ -701,7 +708,7 @@ class ShortsAIApp:
     def worker(self, video, settings):
         try:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            workdir = APP_DIR / "resultados" / f"{video.stem}_{stamp}"
+            workdir = RESULTS_DIR / f"{video.stem[:60]}_{stamp}"
             clips_dir = workdir / "clips"
             clips_dir.mkdir(parents=True, exist_ok=True)
             self.log(f"Vídeo: {video}")
@@ -768,7 +775,7 @@ class ShortsAIApp:
                 render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"])
             self.events.put(("done", str(clips_dir)))
         except Exception as exc:
-            self.events.put(("error", f"{type(exc).__name__}: {exc}"))
+            self.events.put(("error", f"{type(exc).__name__}: {exc}\n\nDetalles técnicos:\n{traceback.format_exc()}"))
 
     def _poll(self):
         try:
@@ -821,7 +828,7 @@ class ShortsAIApp:
         if self.last_results and Path(self.last_results).exists():
             os.startfile(self.last_results)
         else:
-            results = APP_DIR / "resultados"
+            results = RESULTS_DIR
             results.mkdir(exist_ok=True)
             os.startfile(str(results))
 
