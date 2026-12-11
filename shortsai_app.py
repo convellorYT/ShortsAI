@@ -17,6 +17,7 @@ from tkinter import ttk, filedialog, messagebox
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
 from subtitle_editor import open_editor, load_settings
+from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo
 
 APP_DIR = Path(__file__).resolve().parent
 FPS = 60
