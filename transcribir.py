@@ -97,6 +97,7 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
 
     try:
         model = WhisperModel(model_size, device="cuda", compute_type="float16")
+        using_cuda = True
         log_callback("Faster-Whisper está utilizando la GPU NVIDIA (CUDA).")
     except Exception as gpu_exc:
         log_callback(
@@ -106,6 +107,7 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
         )
         try:
             model = WhisperModel(model_size, device="cpu", compute_type="int8")
+            using_cuda = False
         except Exception as cpu_exc:
             raise RuntimeError(
                 "No se pudo iniciar Faster-Whisper ni en GPU ni en CPU. "
@@ -139,7 +141,7 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
             marker in cuda_detail.lower()
             for marker in ("cublas", "cudnn", "cuda", "cublas64")
         )
-        if not cuda_runtime_missing or str(getattr(model, "device", "")).lower() != "cuda":
+        if not cuda_runtime_missing or not using_cuda:
             raise
         log_callback(
             "CUDA no tiene disponibles sus bibliotecas de ejecución "
@@ -148,6 +150,7 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
         )
         del model
         model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        using_cuda = False
         log_callback("Faster-Whisper está utilizando la CPU (int8) como alternativa.")
         segments, info = run(True)
 
