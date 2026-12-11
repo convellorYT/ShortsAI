@@ -95,22 +95,40 @@ def probe_video(video):
                                 errors="replace", timeout=60, cwd=str(APP_DIR))
     except Exception as exc:
         raise RuntimeError(f"No se pudo ejecutar FFprobe ({ffprobe}): {type(exc).__name__}: {exc}") from exc
-    if result.returncode != 0 or not result.stdout.strip():
-        detail = (result.stderr or result.stdout or "(FFprobe no devolvió ningún detalle)").strip()
-        raise RuntimeError(
-            f"FFprobe falló (código {result.returncode}). Ejecutable: {ffprobe}. "
-            f"Vídeo: {video}. Detalle: {detail[-1500:]}"
-        )
     try:
-        data = json.loads(result.stdout)
-        duration = float(data.get("format", {}).get("duration", 0))
-        video_stream = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
-        width, height = int(video_stream.get("width", 0)), int(video_stream.get("height", 0))
-    except (ValueError, TypeError, json.JSONDecodeError, AttributeError) as exc:
-        raise RuntimeError(f"FFprobe devolvió datos no válidos: {exc}. Salida: {result.stdout[-1000:]}") from exc
-    if duration <= 0 or width <= 0 or height <= 0:
-        raise RuntimeError("No he podido determinar la duración o resolución del vídeo.")
-    return duration, width, height
+        if result.returncode == 0 and result.stdout.strip():
+            data = json.loads(result.stdout)
+            duration = float(data.get("format", {}).get("duration", 0))
+            video_stream = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
+            width, height = int(video_stream.get("width", 0)), int(video_stream.get("height", 0))
+            if duration > 0 and width > 0 and height > 0:
+                return duration, width, height
+    except (ValueError, TypeError, json.JSONDecodeError, AttributeError):
+        pass
+
+    # Respaldo: algunas compilaciones de FFprobe pueden fallar silenciosamente
+    # con ciertos MP4 multipista. FFmpeg también informa duración y resolución.
+    ffmpeg = ffmpeg_path()
+    fallback = subprocess.run(
+        [ffmpeg, "-hide_banner", "-i", str(video)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        cwd=str(APP_DIR)
+    )
+    import re
+    details = fallback.stderr or fallback.stdout or "(FFmpeg tampoco devolvió detalles)"
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", details)
+    video_match = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", details)
+    if duration_match and video_match:
+        hours, minutes, seconds = duration_match.groups()
+        duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        width, height = int(video_match.group(1)), int(video_match.group(2))
+        if duration > 0 and width > 0 and height > 0:
+            return duration, width, height
+    raise RuntimeError(
+        f"FFprobe falló (código {result.returncode}) y FFmpeg no pudo identificar el vídeo. "
+        f"FFprobe: {(result.stderr or result.stdout or 'sin detalles')[-700:]} "
+        f"FFmpeg: {details[-1000:]}"
+    )
 
 
 def run_command(command, log_callback):
