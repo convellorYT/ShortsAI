@@ -48,6 +48,8 @@ jobs:
           $ffprobe = (Get-Command ffprobe.exe).Source
           Copy-Item $ffmpeg (Join-Path $target "ffmpeg.exe")
           Copy-Item $ffprobe (Join-Path $target "ffprobe.exe")
+          $ffmpegBin = Split-Path $ffmpeg -Parent
+          Get-ChildItem $ffmpegBin -Filter "*.dll" | Copy-Item -Destination $target -Force
           if (!(Test-Path (Join-Path $target "ffmpeg.exe")) -or !(Test-Path (Join-Path $target "ffprobe.exe"))) {
             throw "No se pudieron incluir FFmpeg y FFprobe."
           }
