@@ -55,11 +55,16 @@ jobs:
         run: |
           $target = Join-Path $PWD "dist\ShortsAI\ffmpeg"
           New-Item -ItemType Directory -Force -Path $target | Out-Null
-          $ffmpeg = (Get-Command ffmpeg.exe).Source
-          $ffprobe = (Get-Command ffprobe.exe).Source
+          # Chocolatey deja shims en ProgramData\chocolatey\bin; no copiar esos shims,
+          # porque apuntan a rutas del runner que no existen en el PC del usuario.
+          $ffmpegBin = Join-Path $env:ChocolateyInstall "lib\ffmpeg\tools\ffmpeg\bin"
+          $ffmpeg = Join-Path $ffmpegBin "ffmpeg.exe"
+          $ffprobe = Join-Path $ffmpegBin "ffprobe.exe"
+          if (!(Test-Path $ffmpeg) -or !(Test-Path $ffprobe)) {
+            throw "No se encontraron los binarios reales de FFmpeg en $ffmpegBin"
+          }
           Copy-Item $ffmpeg (Join-Path $target "ffmpeg.exe")
           Copy-Item $ffprobe (Join-Path $target "ffprobe.exe")
-          $ffmpegBin = Split-Path $ffmpeg -Parent
           Get-ChildItem $ffmpegBin -Filter "*.dll" | Copy-Item -Destination $target -Force
           if (!(Test-Path (Join-Path $target "ffmpeg.exe")) -or !(Test-Path (Join-Path $target "ffprobe.exe"))) {
             throw "No se pudieron incluir FFmpeg y FFprobe."
