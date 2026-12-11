@@ -94,112 +94,155 @@ def _nvenc_disponible(ffmpeg):
 
 
 def renderizar_intervalos(video, intervalos, destino, log=print):
-    """Corta y concatena intervalos en una sola pasada de FFmpeg.
+    """Selecciona los mismos rangos temporales en vídeo y en todas las pistas de audio.
 
-    Usa el concat demuxer con inpoint/outpoint: evita tanto grafos de filtros
-    gigantes como volver a abrir y decodificar el vídeo completo por bloques.
+    A diferencia del concat demuxer, los filtros select/aselect trabajan sobre
+    fotogramas y muestras decodificados. Así los cortes no dependen de los
+    keyframes y cada pista conserva exactamente la misma línea temporal.
     """
     if not intervalos:
         raise ValueError("No hay momentos seleccionados.")
     import json
     import tempfile
+    from fractions import Fraction
 
     probe = subprocess.run(
-        [ffprobe_executable(), "-v", "error", "-select_streams", "a",
-         "-show_entries", "stream=index", "-of", "json", str(video)],
+        [
+            ffprobe_executable(), "-v", "error", "-show_entries",
+            "stream=index,codec_type,avg_frame_rate,r_frame_rate",
+            "-of", "json", str(video)
+        ],
         capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
+    if probe.returncode != 0:
+        raise RuntimeError("No se pudo analizar el vídeo antes del montaje: " + probe.stderr[-800:])
     try:
-        audio_count = len(json.loads(probe.stdout).get("streams", [])) if probe.returncode == 0 else 0
-    except (ValueError, json.JSONDecodeError):
-        audio_count = 0
-    audio_count = min(audio_count, 2)
+        streams = json.loads(probe.stdout).get("streams", [])
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError("FFprobe devolvió información no válida del vídeo.") from exc
 
-    intervalos = sorted(
-        (max(0.0, float(a)), max(0.0, float(b)))
-        for a, b in intervalos if float(b) > float(a)
-    )
-    if not intervalos:
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if not video_stream:
+        raise RuntimeError("El archivo no contiene una pista de vídeo.")
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"][:2]
+
+    try:
+        fps = float(Fraction(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate") or "60/1"))
+    except (ValueError, ZeroDivisionError):
+        fps = 60.0
+    if not (1.0 <= fps <= 240.0):
+        fps = 60.0
+
+    # Normaliza y une intervalos solapados. No se aplica ningún margen adicional:
+    # se respetan los tiempos calculados por la detección de silencios.
+    valid = []
+    for item in intervalos:
+        try:
+            start, end = float(item[0]), float(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if start >= 0 and end > start:
+            valid.append((start, end))
+    valid.sort()
+    merged = []
+    for start, end in valid:
+        if merged and start <= merged[-1][1] + 0.001:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    if not merged:
         raise ValueError("Los intervalos de montaje no son válidos.")
 
-    # El concat demuxer requiere rutas con barras normales y comillas escapadas.
-    source = str(Path(video).resolve()).replace("\\", "/").replace("'", "'\\''")
-    with tempfile.TemporaryDirectory(prefix="shortsai_concat_") as temp_dir:
-        list_path = Path(temp_dir) / "intervalos.txt"
-        lines = []
-        for start, end in intervalos:
-            lines.extend([
-                f"file '{source}'",
-                f"inpoint {start:.6f}",
-                f"outpoint {end:.6f}",
-            ])
-        list_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-
-        ffmpeg = ffmpeg_executable()
-        usar_nvenc = _nvenc_disponible(ffmpeg)
-        if usar_nvenc:
-            video_args = [
-                "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
-                "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
-            ]
-            log("Codificación de vídeo: NVIDIA NVENC (RTX, preset p1 - máxima rapidez).")
-        else:
-            video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
-            log("NVENC no está disponible en este equipo/FFmpeg; se usará x264 ultrafast como alternativa.")
-
-        cmd = [
-            ffmpeg, "-y", "-hide_banner", "-fflags", "+genpts",
-            "-f", "concat", "-safe", "0", "-i", str(list_path),
-            "-map", "0:v:0"
-        ]
-        for track in range(audio_count):
-            cmd += ["-map", f"0:a:{track}"]
-        cmd += video_args
-        if audio_count:
-            cmd += ["-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-avoid_negative_ts", "make_zero", "-movflags", "+faststart", str(destino)]
-
-        log(
-            f"Montando vídeo horizontal en una sola pasada: {len(intervalos)} segmentos "
-            f"y {audio_count} pista(s) de audio..."
+    # La expresión se guarda en un archivo para evitar límites de longitud
+    # de la línea de comandos. Comas escapadas son sintaxis de FFmpeg.
+    ranges = "+".join(
+        f"between(t\\,{start:.6f}\\,{end:.6f})" for start, end in merged
+    )
+    graph = [
+        f"[0:v:0]select='{ranges}',setpts=N/({fps:.8f}*TB)[vout]"
+    ]
+    for index in range(len(audio_streams)):
+        graph.append(
+            f"[0:a:{index}]aselect='{ranges}',asetpts=N/SR/TB[aout{index}]"
         )
+
+    ffmpeg = ffmpeg_executable()
+    usar_nvenc = _nvenc_disponible(ffmpeg)
+    if usar_nvenc:
+        video_args = [
+            "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
+            "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
+        ]
+        log("Codificación de vídeo: NVIDIA NVENC.")
+    else:
+        video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+        log("NVENC no está disponible; se usará x264 ultrafast.")
+
+    with tempfile.TemporaryDirectory(prefix="shortsai_select_") as temp_dir:
+        graph_path = Path(temp_dir) / "montaje_filter.txt"
+        graph_path.write_text(";\n".join(graph) + "\n", encoding="utf-8", newline="\n")
+        cmd = [
+            ffmpeg, "-y", "-hide_banner", "-i", str(video),
+            "-/filter_complex", str(graph_path),
+            "-map", "[vout]"
+        ]
+        for index in range(len(audio_streams)):
+            cmd += ["-map", f"[aout{index}]"]
+        cmd += video_args
+        if audio_streams:
+            cmd += ["-c:a", "aac", "-b:a", "192k"]
+        cmd += [
+            "-r", f"{fps:.8f}", "-fps_mode", "cfr",
+            "-movflags", "+faststart", str(destino)
+        ]
+
+        total = sum(end - start for start, end in merged)
+        log(
+            f"Montaje preciso: {len(merged)} segmentos, {len(audio_streams)} pista(s) "
+            f"de audio, {total:.1f} s seleccionados."
+        )
+        log("Vídeo, audio del juego y micrófono se recortan con los mismos tiempos.")
         p = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace"
+            text=True, encoding="utf-8", errors="replace", bufsize=1
         )
         diagnostics = []
         for line in p.stdout:
             if line.strip():
                 diagnostics.append(line.rstrip())
-                if len(diagnostics) > 80:
+                if len(diagnostics) > 100:
                     diagnostics.pop(0)
                 log(line.strip())
         code = p.wait()
         if code and usar_nvenc:
-            log("NVENC ha fallado durante el montaje. Reintentando con x264 ultrafast...")
+            log("NVENC ha fallado. Reintentando el mismo montaje con x264...")
             try:
                 if os.path.exists(destino):
                     os.remove(destino)
             except OSError:
                 pass
-            fallback = [
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"
-            ]
-            cmd = cmd[:cmd.index("-c:v")] + fallback + cmd[cmd.index("-c:a"):]
+            fallback_cmd = cmd[:]
+            codec_pos = fallback_cmd.index("-c:v")
+            audio_pos = fallback_cmd.index("-c:a") if "-c:a" in fallback_cmd else len(fallback_cmd)
+            fallback_cmd = (
+                fallback_cmd[:codec_pos]
+                + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+                + fallback_cmd[audio_pos:]
+            )
             p = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace"
+                fallback_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1
             )
             diagnostics = []
             for line in p.stdout:
                 if line.strip():
                     diagnostics.append(line.rstrip())
-                    if len(diagnostics) > 80:
+                    if len(diagnostics) > 100:
                         diagnostics.pop(0)
                     log(line.strip())
             code = p.wait()
         if code:
-            detail = "\n".join(diagnostics[-35:])
+            detail = "\n".join(diagnostics[-40:])
             raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {code}).\n{detail}")
 
     return Path(destino)
