@@ -19,7 +19,7 @@ from analisis_multimodal import analizar_senales, puntuacion_ventana
 from subtitle_editor import open_editor, load_settings
 from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo
 
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 FPS = 60
 OUTPUT_W, OUTPUT_H = 1080, 1920
 
@@ -59,11 +59,27 @@ def log_safe(callback, text):
     callback(str(text))
 
 
+def bundled_tool(name):
+    executable = name + (".exe" if os.name == "nt" else "")
+    candidates = [APP_DIR / "ffmpeg" / executable, APP_DIR / executable]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    found = shutil.which(name)
+    if found:
+        return found
+    raise RuntimeError(
+        f"No encuentro {executable}. La distribución de ShortsAI debería incluir FFmpeg "
+        "o debes instalar FFmpeg y añadirlo al PATH de Windows."
+    )
+
+
 def ffmpeg_path():
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("No encuentro FFmpeg en el PATH de Windows.")
-    return ffmpeg
+    return bundled_tool("ffmpeg")
+
+
+def ffprobe_path():
+    return bundled_tool("ffprobe")
 
 
 def probe_video(video):
@@ -485,7 +501,7 @@ class ShortsAIApp:
         if not video.is_file():
             messagebox.showerror("Vídeo no válido", "Selecciona un vídeo existente.")
             return
-        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        try:\n            ffmpeg_path()\n            ffprobe_path()\n        except RuntimeError:
             messagebox.showerror("FFmpeg", "No encuentro ffmpeg y ffprobe en el PATH.")
             return
         self.generate_button.config(state="disabled")
