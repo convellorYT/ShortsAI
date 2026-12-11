@@ -75,10 +75,27 @@ def intervalos_conservados(duracion, silencios, margen=0.35):
     conservar = [(a, b) for a, b in conservar if b-a >= 0.15]
     return conservar or [(0.0, float(duracion))]
 
+def _nvenc_disponible(ffmpeg):
+    """Comprueba que NVENC funciona realmente en este PC, no solo que exista en FFmpeg."""
+    cmd = [
+        ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+        "-frames:v", "1", "-an", "-c:v", "h264_nvenc",
+        "-preset", "p1", "-f", "null", "-"
+    ]
+    try:
+        prueba = subprocess.run(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=15
+        )
+        return prueba.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def renderizar_intervalos(video, intervalos, destino, log=print):
     if not intervalos:
         raise ValueError("No hay momentos seleccionados.")
-    # Conserva las dos pistas independientes de OBS: juego (1) y micrófono (2).
     import json
     probe = subprocess.run(
         [ffprobe_executable(), "-v", "error", "-select_streams", "a",
@@ -90,6 +107,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     except (ValueError, json.JSONDecodeError):
         audio_count = 1
     audio_count = 2 if audio_count >= 2 else 1
+
     filtros = []
     for i, (a, b) in enumerate(intervalos):
         filtros.append(f"[0:v:0]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{i}]")
@@ -101,34 +119,69 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     )
     outputs = "".join(f"[outa{track}]" for track in range(audio_count))
     filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a={audio_count}[outv]{outputs}")
-    # No pasar el grafo completo como argumento de Windows: con muchos cortes
-    # supera el límite de CreateProcess (WinError 206). Se escribe en un archivo temporal.
+
     import tempfile
     graph_path = None
     try:
         fd, graph_path = tempfile.mkstemp(prefix="sai_", suffix=".txt")
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as graph_file:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as graph_file:
             graph_file.write(";".join(filtros))
-        cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video),
-               "-/filter_complex", graph_path, "-map", "[outv]"]
+
+        ffmpeg = ffmpeg_executable()
+        base_cmd = [
+            ffmpeg, "-y", "-hide_banner", "-i", str(video),
+            "-/filter_complex", graph_path, "-map", "[outv]"
+        ]
         for track in range(audio_count):
-            cmd += ["-map", f"[outa{track}]"]
-        cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)]
+            base_cmd += ["-map", f"[outa{track}]"]
+
+        # NVENC codifica en la RTX (p1 = preset más rápido). La prueba real evita
+        # confiar solo en que el binario enumere el encoder sin tener driver/GPU.
+        usar_nvenc = _nvenc_disponible(ffmpeg)
+        if usar_nvenc:
+            video_args = [
+                "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
+                "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
+            ]
+            log("Codificación de vídeo: NVIDIA NVENC (RTX, preset p1 - máxima rapidez).")
+        else:
+            video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+            log("NVENC no está disponible en este equipo/FFmpeg; se usará x264 ultrafast como alternativa.")
+
+        def ejecutar(args):
+            cmd = base_cmd + args + [
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)
+            ]
+            p = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace"
+            )
+            diagnostico = []
+            for line in p.stdout:
+                if line.strip():
+                    diagnostico.append(line.rstrip())
+                    if len(diagnostico) > 80:
+                        diagnostico.pop(0)
+                    log(line.strip())
+            return p.wait(), diagnostico
+
         log(f"Montando vídeo horizontal con {len(intervalos)} segmentos y {audio_count} pista(s) de audio...")
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True, encoding="utf-8", errors="replace")
-        diagnostico = []
-        for line in p.stdout:
-            if line.strip():
-                diagnostico.append(line.rstrip())
-                if len(diagnostico) > 80:
-                    diagnostico.pop(0)
-                log(line.strip())
-        codigo = p.wait()
+        codigo, diagnostico = ejecutar(video_args)
+        if codigo and usar_nvenc:
+            # Algunos drivers admiten la prueba pero rechazan el vídeo real. Reintentar
+            # en CPU para no perder el trabajo ni dejar un MP4 incompleto.
+            log("NVENC ha fallado durante el montaje. Reintentando con x264 ultrafast...")
+            try:
+                if os.path.exists(destino):
+                    os.remove(destino)
+            except OSError:
+                pass
+            codigo, diagnostico = ejecutar([
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"
+            ])
         if codigo:
-            detalle = "\n".join(diagnostico[-35:])
-            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\n{detalle}")
+            detalle = "\\n".join(diagnostico[-35:])
+            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\\n{detalle}")
     finally:
         if graph_path and os.path.exists(graph_path):
             try:
