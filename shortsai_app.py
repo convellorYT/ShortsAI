@@ -629,7 +629,11 @@ class ShortsAIApp:
                 destination.write_bytes(payload)
 
             expected_hash = (temp_root / "package.sha256").read_text(encoding="utf-8").strip().split()[0].lower()
-            actual_hash = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+            digest = hashlib.sha256()
+            with zip_path.open("rb") as package_file:
+                for chunk in iter(lambda: package_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            actual_hash = digest.hexdigest()
             if len(expected_hash) != 64 or actual_hash != expected_hash:
                 raise RuntimeError("La verificación SHA-256 ha fallado. No se instalará el paquete.")
 
@@ -654,11 +658,10 @@ class ShortsAIApp:
             subprocess.Popen(command, cwd=str(temp_root), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.root.after(0, self._begin_update_restart)
         except Exception as exc:
+            if temp_root is not None:
+                shutil.rmtree(temp_root, ignore_errors=True)
             message = str(exc)
             self.root.after(0, lambda msg=message: self._update_failed(msg))
-        finally:
-            # El helper termina de usar el staging tras cerrar la aplicación; no borrar aquí.
-            pass
 
     def _update_finished(self, message):
         self.update_button.config(state="normal")
