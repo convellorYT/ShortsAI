@@ -49,3 +49,19 @@ ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-W
 - **Selección manual:** muestra una lista de momentos puntuados para incluir o excluir antes de montar el vídeo.
 
 Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector se basa en el nivel del audio mezclado: música, ruido de fondo o un micrófono abierto pueden impedir que una pausa de voz se detecte como silencio. Revisa el resultado, especialmente en grabaciones con música. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
+
+
+## Ejecutable de Windows (0.5.0)
+
+ShortsAI dispone de una compilación portable para Windows x64 generada mediante PyInstaller en modo carpeta (`onedir`). El paquete de publicación incluye la aplicación y las herramientas FFmpeg/FFprobe. No requiere instalar Python ni crear un entorno virtual.
+
+1. Descarga `ShortsAI-Windows-x64.zip` desde [GitHub Releases](https://github.com/convellorYT/ShortsAI/releases/latest).
+2. Extrae el ZIP completo en una carpeta donde tengas permisos de escritura (por ejemplo, `Documentos\ShortsAI`).
+3. Ejecuta `ShortsAI.exe`. No muevas el EXE fuera de la carpeta extraída: necesita los archivos de `_internal` y `ffmpeg`.
+4. Los resultados y la configuración de subtítulos se guardan junto a la aplicación.
+
+La compilación intenta utilizar CUDA si el equipo tiene los controladores y bibliotecas compatibles. Si no puede inicializar CUDA, Faster-Whisper pasa a CPU en modo int8; la transcripción será más lenta. Esta distribución no incluye los controladores NVIDIA ni las bibliotecas CUDA/cuDNN.
+
+En la versión ejecutable, **Buscar actualizaciones** abre GitHub Releases. Para actualizar, cierra ShortsAI, descarga y extrae el paquete nuevo en sustitución de la carpeta anterior. El actualizador Python existente no se utiliza para reemplazar un EXE en ejecución.
+
+El flujo de GitHub Actions `.github/workflows/build-windows.yml` construye el ZIP en Windows. Se puede iniciar manualmente desde Actions o publicar una release creando un tag `v*`. La compilación solo se considera lista cuando el job termina correctamente y el ZIP se genera; además, cada versión debe probarse con vídeos reales en un equipo Windows.
