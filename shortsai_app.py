@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import sys
+import urllib.request
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
@@ -212,7 +213,7 @@ def ass_color(hex_color):
     if len(value) != 6:
         return "&H00FFFFFF&"
     red, green, blue = value[0:2], value[2:4], value[4:6]
-    return f"&H00{blue}{green}{red}&".upper()
+    return f"&H00{blue}{green}{red}".upper()
 
 
 def make_ass(words, ass_path, vertical_layout=True, style=None):
@@ -413,8 +414,17 @@ class ShortsAIApp:
     def check_updates(self):
         updater = APP_DIR / "shortsai_updater.py"
         if not updater.exists():
-            messagebox.showerror("Actualizador", "No encuentro shortsai_updater.py.")
-            return
+            try:
+                url = "https://raw.githubusercontent.com/convellorYT/ShortsAI/main/shortsai_updater.py"
+                request = urllib.request.Request(url, headers={"User-Agent": "ShortsAI/UpdaterBootstrap"})
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    payload = response.read()
+                if len(payload) > 2000000:
+                    raise RuntimeError("El archivo del actualizador supera el tamaño permitido.")
+                updater.write_bytes(payload)
+            except Exception as exc:
+                messagebox.showerror("Actualizador", "No se pudo descargar el actualizador: " + str(exc))
+                return
         python = APP_DIR / ".venv" / "Scripts" / "pythonw.exe"
         if not python.exists():
             python = Path(sys.executable)
