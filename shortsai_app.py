@@ -3,6 +3,9 @@
 
 import os
 import json
+import hashlib
+import tempfile
+import zipfile
 import queue
 import shutil
 import subprocess
@@ -495,7 +498,7 @@ class ShortsAIApp:
         bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
         ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
-        self.update_button = ttk.Button(bottom, text="Buscar actualizaciones", command=self.check_updates)
+        self.update_button = ttk.Button(bottom, text="Actualizar ShortsAI", command=self.check_updates)
         self.update_button.pack(side="right", padx=(0, 8))
 
     def _tab_changed(self, _event=None):
@@ -514,13 +517,11 @@ class ShortsAIApp:
 
     def check_updates(self):
         if getattr(sys, "frozen", False):
-            messagebox.showinfo(
-                "Actualizaciones de ShortsAI",
-                "La versión ejecutable se actualiza descargando el paquete más reciente desde GitHub Releases. "
-                "Cierra ShortsAI, descarga el ZIP nuevo y sustituye la carpeta anterior."
-            )
-            webbrowser.open("https://github.com/convellorYT/ShortsAI/releases/latest")
+            self.update_button.config(state="disabled")
+            self.status_var.set("Comprobando actualizaciones...")
+            threading.Thread(target=self._check_exe_update, daemon=True).start()
             return
+
         updater = APP_DIR / "shortsai_updater.py"
         if not updater.exists():
             try:
@@ -542,6 +543,97 @@ class ShortsAIApp:
             self.root.destroy()
         except Exception as exc:
             messagebox.showerror("Actualizador", str(exc))
+
+    @staticmethod
+    def _version_tuple(value):
+        try:
+            return tuple(int(part) for part in str(value).lstrip("v").split("."))
+        except Exception:
+            return (0,)
+
+    def _check_exe_update(self):
+        temp_root = None
+        try:
+            api = "https://api.github.com/repos/convellorYT/ShortsAI/releases/latest"
+            request = urllib.request.Request(api, headers={"User-Agent": "ShortsAI-Updater/1.0", "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                release = json.loads(response.read().decode("utf-8"))
+            remote_version = str(release.get("tag_name", "")).lstrip("v")
+            if not remote_version:
+                raise RuntimeError("GitHub no ha devuelto una versión válida.")
+            version_file = APP_DIR / "version.json"
+            try:
+                local_version = json.loads(version_file.read_text(encoding="utf-8")).get("version", "0.1.0")
+            except Exception:
+                local_version = "0.1.0"
+            if self._version_tuple(remote_version) <= self._version_tuple(local_version):
+                self.root.after(0, lambda: self._update_finished("Ya tienes la última versión (" + local_version + ")."))
+                return
+
+            assets = {item.get("name"): item for item in release.get("assets", [])}
+            zip_asset = assets.get("ShortsAI-Windows-x64.zip")
+            hash_asset = assets.get("ShortsAI-Windows-x64.zip.sha256")
+            helper = APP_DIR / "ShortsAIUpdater.exe"
+            if not zip_asset or not hash_asset:
+                raise RuntimeError("La publicación no incluye el paquete y su checksum de seguridad.")
+            if not helper.is_file():
+                raise RuntimeError("Falta ShortsAIUpdater.exe. Instala la última versión completa de ShortsAI.")
+
+            temp_root = Path(tempfile.mkdtemp(prefix="ShortsAI_update_"))
+            zip_path = temp_root / "ShortsAI-Windows-x64.zip"
+            for asset, destination in ((zip_asset, zip_path), (hash_asset, temp_root / "package.sha256")):
+                req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "ShortsAI-Updater/1.0", "Accept": "application/octet-stream"})
+                with urllib.request.urlopen(req, timeout=180) as response:
+                    payload = response.read()
+                if len(payload) > (2 * 1024 * 1024 * 1024):
+                    raise RuntimeError("El paquete supera el tamaño máximo permitido.")
+                destination.write_bytes(payload)
+
+            expected_hash = (temp_root / "package.sha256").read_text(encoding="utf-8").strip().split()[0].lower()
+            actual_hash = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+            if len(expected_hash) != 64 or actual_hash != expected_hash:
+                raise RuntimeError("La verificación SHA-256 ha fallado. No se instalará el paquete.")
+
+            stage = temp_root / "package"
+            stage.mkdir()
+            with zipfile.ZipFile(zip_path) as archive:
+                for member in archive.infolist():
+                    destination = (stage / member.filename).resolve()
+                    if stage.resolve() not in destination.parents and destination != stage.resolve():
+                        raise RuntimeError("El ZIP contiene una ruta no permitida.")
+                archive.extractall(stage)
+            if not (stage / "ShortsAI.exe").is_file() or not (stage / "_internal").is_dir():
+                raise RuntimeError("El ZIP descargado no tiene la estructura esperada.")
+
+            helper_copy = temp_root / "ShortsAIUpdater.exe"
+            shutil.copy2(helper, helper_copy)
+            command = [
+                str(helper_copy), "--pid", str(os.getpid()),
+                "--target", str(APP_DIR), "--stage", str(stage),
+                "--preserve", "resultados;backups;config_subtitulos.json;modelos;cuda-libs"
+            ]
+            subprocess.Popen(command, cwd=str(temp_root), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.root.after(0, self._begin_update_restart)
+        except Exception as exc:
+            message = str(exc)
+            self.root.after(0, lambda msg=message: self._update_failed(msg))
+        finally:
+            # El helper termina de usar el staging tras cerrar la aplicación; no borrar aquí.
+
+    def _update_finished(self, message):
+        self.update_button.config(state="normal")
+        self.status_var.set(message)
+        messagebox.showinfo("Actualizaciones de ShortsAI", message)
+
+    def _update_failed(self, message):
+        self.update_button.config(state="normal")
+        self.status_var.set("No se pudo actualizar ShortsAI.")
+        messagebox.showerror("Actualizador", message)
+
+    def _begin_update_restart(self):
+        self.status_var.set("Actualización descargada y verificada. Reiniciando ShortsAI...")
+        messagebox.showinfo("Actualización", "El paquete está verificado. ShortsAI se cerrará, instalará la actualización y volverá a abrirse automáticamente.")
+        self.root.destroy()
 
     def choose_video(self):
         path = filedialog.askopenfilename(title="Seleccionar vídeo", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm"), ("Todos los archivos", "*.*")])
