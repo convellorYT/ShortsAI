@@ -8,7 +8,9 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Encuadre con webcam arriba/abajo o vídeo adaptado a vertical.
 - Selección de duración y cantidad de clips.
 - Editor de subtítulos: fuente, tamaño, colores, contorno, sombra, posición, fondo y estilo de animación.
-- Transcripción con Faster-Whisper y aceleración CUDA cuando el equipo la admite.
+- Transcripción y análisis del contenido hablado con Faster-Whisper y aceleración CUDA cuando el equipo la admite.
+- Análisis audiovisual multimodal ligero: actividad/movimiento visual entre fotogramas y energía/picos de audio, combinado con la transcripción para puntuar ventanas.
+- Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
 
 ## Requisitos
@@ -34,6 +36,8 @@ La aplicación descarga el actualizador desde este repositorio si todavía no es
 
 La primera actualización requiere conexión a Internet. Mantén ShortsAI cerrado mientras el actualizador trabaja.
 
-## Limitaciones conocidas
+## Cómo funciona el análisis multimodal
 
-La selección de momentos actual se basa en transcripción y heurísticas. La comprensión visual avanzada de escenas (choques, explosiones, jugadas o eventos visuales) todavía no está implementada.
+ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-Whisper, (2) actividad visual estimada comparando fotogramas muestreados a 1 fps y (3) energía/picos de audio medidos en bloques de medio segundo. Las ventanas se puntúan combinando estas señales; Gameplay da algo más de peso a la actividad visual y Vlog a la dinámica de audio. El análisis se ejecuta sobre toda la grabación y no requiere una API externa ni una clave.
+
+**Limitación importante:** esta versión no reconoce semánticamente objetos o acciones concretas. No puede afirmar que un cambio visual sea un choque, una explosión, una eliminación o una expresión facial, ni clasificar si una voz expresa alegría o enfado. Detecta actividad y cambios audiovisuales que ayudan a priorizar momentos; la interpretación semántica avanzada requiere un modelo de visión/audio adicional. La selección por transcripción sigue aportando contexto lingüístico.
