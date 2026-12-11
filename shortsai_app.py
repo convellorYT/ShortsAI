@@ -1,0 +1,468 @@
+# -*- coding: utf-8 -*-
+"""ShortsAI Desktop: clips automáticos para gameplays, vlogs y vídeo general."""
+
+import os
+import json
+import queue
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from datetime import datetime
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+from transcribir import transcribir_video
+
+APP_DIR = Path(__file__).resolve().parent
+FPS = 60
+OUTPUT_W, OUTPUT_H = 1080, 1920
+
+# Recorte de la grabación de gameplay 2560x1440 usada anteriormente.
+# La cámara está en la parte superior izquierda y el gameplay a su derecha.
+CAM_X, CAM_Y, CAM_W, CAM_H = 0, 560, 640, 370
+GAME_X, GAME_Y, GAME_W, GAME_H = 680, 0, 1200, 1440
+
+PROFILE_KEYWORDS = {
+    "Automático": [
+        "increíble", "brutal", "madre mía", "no puede ser", "joder",
+        "hostia", "ostia", "espera", "cuidado", "mira", "imposible",
+        "por fin", "qué locura", "no me lo creo", "jajaja", "risas",
+        "sorpresa", "épico", "fallo", "error", "susto"
+    ],
+    "Gameplay": [
+        "enemigo", "matar", "muerto", "ganar", "perder", "partida",
+        "jefe", "boss", "arma", "disparo", "coche", "carrera", "derrape",
+        "minecraft", "diamante", "nether", "creeper", "gta", "policía",
+        "forza", "fortnite", "victoria", "top", "construir", "craftear",
+        "jajaja", "hostia", "joder", "no puede ser", "madre mía"
+    ],
+    "Vlog": [
+        "mirad", "mira", "estamos", "hoy", "ayer", "increíble", "sitio",
+        "lugar", "experiencia", "viaje", "comida", "probando", "vamos",
+        "recomiendo", "jajaja", "madre mía", "no me lo creo", "brutal"
+    ],
+    "General": [
+        "increíble", "brutal", "madre mía", "no puede ser", "joder",
+        "hostia", "espera", "cuidado", "mira", "imposible", "por fin",
+        "jajaja", "risas", "sorpresa", "épico", "fallo", "error", "susto"
+    ],
+}
+
+
+def log_safe(callback, text):
+    callback(str(text))
+
+
+def ffmpeg_path():
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("No encuentro FFmpeg en el PATH de Windows.")
+    return ffmpeg
+
+
+def probe_video(video):
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("No encuentro ffprobe. Instala FFmpeg completo y añádelo al PATH.")
+    cmd = [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(video)]
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise RuntimeError("FFprobe no pudo leer el vídeo: " + result.stderr[-1500:])
+    data = json.loads(result.stdout)
+    duration = float(data.get("format", {}).get("duration", 0))
+    video_stream = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
+    width = int(video_stream.get("width", 0))
+    height = int(video_stream.get("height", 0))
+    if duration <= 0 or width <= 0 or height <= 0:
+        raise RuntimeError("No he podido determinar la duración o resolución del vídeo.")
+    return duration, width, height
+
+
+def run_command(command, log_callback):
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", bufsize=1
+    )
+    for line in process.stdout:
+        line = line.strip()
+        if line:
+            log_callback(line)
+    code = process.wait()
+    if code != 0:
+        raise RuntimeError(f"El proceso terminó con código {code}. Revisa el registro para ver el detalle.")
+
+
+def flatten_words(transcript):
+    words = []
+    for segment in transcript:
+        for item in segment.get("words", []) or []:
+            text = str(item.get("word", "")).strip()
+            try:
+                start, end = float(item["start"]), float(item["end"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if text and end >= start:
+                words.append({"word": text, "start": start, "end": end,
+                              "probability": float(item.get("probability", 1.0) or 0.0)})
+    words.sort(key=lambda x: (x["start"], x["end"]))
+    return words
+
+
+def score_window(words, start, end, profile):
+    selected = [w for w in words if w["end"] > start and w["start"] < end]
+    if len(selected) < 3:
+        return None
+    text = " ".join(w["word"] for w in selected)
+    low = text.casefold()
+    duration = max(0.1, end - start)
+    count = len(selected)
+    density = count / duration
+    # Puntuación heurística basada en voz, expresiones, énfasis y variedad.
+    score = min(count / 5.0, 13.0)
+    score += min(density * 2.0, 5.0)
+    keywords = PROFILE_KEYWORDS.get(profile, PROFILE_KEYWORDS["General"])
+    score += sum(2.8 for keyword in keywords if keyword in low)
+    score += min(sum(w["word"].count("!") for w in selected) * 1.2, 4.0)
+    score += min(sum(w["word"].count("?") for w in selected) * 0.8, 3.0)
+    score += min(sum(1 for w in selected if w["word"].isupper() and len(w["word"]) > 2) * 0.5, 2.0)
+    if any(k in low for k in ("jajaja", "jeje", "risas")):
+        score += 3.0
+    # Penaliza ventanas con muy poca voz y evita premiar solo hablar deprisa.
+    if density < 0.12:
+        score -= 5.0
+    if density > 4.5:
+        score -= 1.5
+    return {"start": round(start, 3), "end": round(end, 3),
+            "duration": round(duration, 3), "score": round(score, 3),
+            "text": text, "word_count": count}
+
+
+def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback):
+    words = flatten_words(transcript)
+    if len(words) < 3:
+        raise RuntimeError(
+            "La transcripción no contiene suficientes marcas de tiempo por palabra. "
+            "Comprueba el audio o vuelve a transcribir el vídeo."
+        )
+    if duration_mode == "15–30 s":
+        min_len, max_len, preferred = 15.0, 30.0, 24.0
+    elif duration_mode == "30–60 s":
+        min_len, max_len, preferred = 30.0, 60.0, 40.0
+    else:
+        min_len, max_len, preferred = 20.0, 45.0, 32.0
+    if video_duration < min_len:
+        raise RuntimeError(f"El vídeo dura {video_duration:.1f} s y es más corto que el mínimo elegido ({min_len:.0f} s).")
+
+    # Ventanas deslizantes independientes de los límites de segmentos Whisper.
+    window_len = min(preferred, max_len, video_duration)
+    step = 5.0 if video_duration > 180 else 2.5
+    last_start = max(0.0, video_duration - window_len)
+    starts = []
+    cursor = 0.0
+    while cursor <= last_start:
+        starts.append(cursor)
+        cursor += step
+    if not starts or starts[-1] < last_start:
+        starts.append(last_start)
+
+    log_callback(f"Analizando {len(starts)} ventanas sobre {video_duration / 60:.1f} minutos de vídeo...")
+    candidates = []
+    for index, start in enumerate(starts, 1):
+        end = min(video_duration, start + window_len)
+        candidate = score_window(words, start, end, profile)
+        if candidate:
+            # Leve preferencia por duración cercana a la duración objetivo.
+            candidate["score"] = round(candidate["score"] - abs((end-start)-preferred) * 0.08, 3)
+            candidates.append(candidate)
+        if index % 100 == 0:
+            log_callback(f"Ventanas analizadas: {index}/{len(starts)}")
+
+    candidates.sort(key=lambda c: c["score"], reverse=True)
+    chosen = []
+    for candidate in candidates:
+        # Evita clips repetidos o muy solapados.
+        if any(candidate["start"] < old["end"] + 5 and candidate["end"] > old["start"] - 5 for old in chosen):
+            continue
+        chosen.append(candidate)
+        if clip_count != "Todos los buenos" and len(chosen) >= int(clip_count):
+            break
+    chosen.sort(key=lambda c: c["start"])
+    if not chosen:
+        raise RuntimeError("No he encontrado ventanas con suficiente voz. Prueba otro perfil o revisa el audio.")
+    log_callback(f"Momentos seleccionados: {len(chosen)}")
+    return chosen
+
+
+def ass_time(seconds):
+    seconds = max(0.0, float(seconds))
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    return f"{hours}:{minutes:02}:{seconds % 60:05.2f}"
+
+
+def ass_escape(text):
+    return str(text).replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+
+
+def make_ass(words, ass_path, vertical_layout=True):
+    # Grupos cortos de hasta 8 palabras; cada evento resalta la palabra activa.
+    groups, current = [], []
+    for word in words:
+        current.append(word)
+        if len(current) >= 8 or word["word"].endswith((".", "!", "?", "…")):
+            groups.append(current)
+            current = []
+    if current:
+        groups.append(current)
+
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,68,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,2,5,55,55,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    for group in groups:
+        # Dos líneas equilibradas por número de palabras.
+        midpoint = (len(group) + 1) // 2
+        for idx, active in enumerate(group):
+            start = active["start"]
+            end = group[idx + 1]["start"] if idx + 1 < len(group) else active["end"]
+            end = max(end, start + 0.08)
+            line1, line2 = [], []
+            for j, item in enumerate(group):
+                token = ass_escape(item["word"])
+                if j == idx:
+                    token = r"{\c&H0000FFFF&\fscx118\fscy118\t(0,90,\fscx100\fscy100)}" + token + r"{\c&H00FFFFFF&\fscx100\fscy100}"
+                (line1 if j < midpoint else line2).append(token)
+            text = " ".join(line1)
+            if line2:
+                text += r"\N" + " ".join(line2)
+            # Zona de subtítulos: en gameplay queda en la parte inferior del juego;
+            # en vlog queda centrada en el tercio inferior.
+            text = r"{\an5\pos(540,1510)}" + text
+            events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{text}")
+    ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
+
+
+def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback):
+    start, end = candidate["start"], candidate["end"]
+    duration = end - start
+    ffmpeg = ffmpeg_path()
+
+    if layout in ("Webcam arriba", "Webcam abajo"):
+        # Este diseño usa el recorte de webcam/gameplay de la grabación habitual 2560x1440.
+        camera = f"[0:v]split=2[camSrc][gameSrc];[camSrc]crop={CAM_W}:{CAM_H}:{CAM_X}:{CAM_Y},scale=1080:624[cam];[gameSrc]crop={GAME_W}:{GAME_H}:{GAME_X}:{GAME_Y},scale=1080:1296[game];"
+        stack = "[cam][game]vstack=inputs=2[outv]" if layout == "Webcam arriba" else "[game][cam]vstack=inputs=2[outv]"
+        vf = camera + stack
+        command = [ffmpeg, "-y", "-ss", str(start), "-i", str(video), "-t", str(duration),
+                   "-filter_complex", vf, "-map", "[outv]", "-map", "0:a?",
+                   "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", str(FPS),
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    else:
+        # Vlog/solo vídeo: adapta cualquier resolución a 9:16 rellenando el encuadre.
+        vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p"
+        command = [ffmpeg, "-y", "-ss", str(start), "-i", str(video), "-t", str(duration),
+                   "-vf", vf, "-map", "0:v:0", "-map", "0:a?",
+                   "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", str(FPS),
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+
+    if subtitles:
+        words = [w for w in flatten_words(transcript) if w["end"] > start and w["start"] < end]
+        if words:
+            adjusted = [{**w, "start": max(w["start"], start)-start, "end": min(w["end"], end)-start} for w in words]
+            ass_path = output_path.with_suffix(".ass")
+            make_ass(adjusted, ass_path)
+            escaped = str(ass_path.resolve()).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+            if layout in ("Webcam arriba", "Webcam abajo"):
+                # El filtro de subtítulos se aplica después del montaje vertical.
+                if "-filter_complex" in command:
+                    pos = command.index("-filter_complex") + 1
+                    command[pos] += f";[outv]subtitles=filename='{escaped}'[finalv]"
+                    command[command.index("-map") + 1] = "[finalv]"
+            else:
+                pos = command.index("-vf") + 1
+                command[pos] += f",subtitles=filename='{escaped}'"
+
+    command.append(str(output_path))
+    log_callback(f"Renderizando Short {number}: {start:.1f}s–{end:.1f}s")
+    run_command(command, log_callback)
+
+
+class ShortsAIApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("ShortsAI Desktop")
+        self.root.geometry("820x760")
+        self.root.minsize(720, 680)
+        self.events = queue.Queue()
+        self.video_var = tk.StringVar()
+        self.profile_var = tk.StringVar(value="Automático")
+        self.layout_var = tk.StringVar(value="Webcam arriba")
+        self.subtitle_var = tk.BooleanVar(value=True)
+        self.duration_var = tk.StringVar(value="20–45 s")
+        self.count_var = tk.StringVar(value="5")
+        self.status_var = tk.StringVar(value="Selecciona un vídeo para empezar.")
+        self.last_results = None
+        self._build_ui()
+        self.root.after(100, self._poll)
+
+    def log(self, message):
+        self.events.put(("log", str(message)))
+
+    def _build_ui(self):
+        main = ttk.Frame(self.root, padding=16)
+        main.pack(fill="both", expand=True)
+        ttk.Label(main, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Crea Shorts de gameplays, vlogs y cualquier vídeo.").pack(anchor="w", pady=(0, 14))
+
+        ttk.Label(main, text="1. Vídeo de entrada", font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        row = ttk.Frame(main); row.pack(fill="x", pady=(5, 12))
+        ttk.Entry(row, textvariable=self.video_var).pack(side="left", fill="x", expand=True)
+        ttk.Button(row, text="Examinar...", command=self.choose_video).pack(side="left", padx=(8, 0))
+
+        settings = ttk.Frame(main)
+        settings.pack(fill="x")
+        left = ttk.LabelFrame(settings, text="2. Tipo de contenido", padding=10)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        for value, label in [("Automático", "Automático"), ("Gameplay", "Gameplay: Minecraft, GTA, Forza..."), ("Vlog", "Vlog / cámara hablando"), ("General", "Vídeo general")]:
+            ttk.Radiobutton(left, text=label, variable=self.profile_var, value=value).pack(anchor="w", pady=2)
+
+        right = ttk.LabelFrame(settings, text="3. Cámara y encuadre", padding=10)
+        right.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        for value, label in [("Webcam arriba", "Webcam arriba + gameplay abajo"), ("Webcam abajo", "Gameplay arriba + webcam abajo"), ("Sin webcam", "Solo vídeo / vlog vertical")]:
+            ttk.Radiobutton(right, text=label, variable=self.layout_var, value=value).pack(anchor="w", pady=2)
+        ttk.Label(right, text="Los diseños con webcam usan el recorte configurado para tu captura 2560×1440.", wraplength=310).pack(anchor="w", pady=(5, 0))
+
+        options = ttk.Frame(main)
+        options.pack(fill="x", pady=(12, 0))
+        subs = ttk.LabelFrame(options, text="4. Subtítulos", padding=10)
+        subs.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        ttk.Checkbutton(subs, text="Subtítulos animados palabra por palabra", variable=self.subtitle_var).pack(anchor="w")
+        ttk.Label(subs, text="Desactívalos si quieres clips limpios.").pack(anchor="w", pady=(4, 0))
+        durations = ttk.LabelFrame(options, text="5. Duración de cada Short", padding=10)
+        durations.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        for value in ("15–30 s", "20–45 s", "30–60 s"):
+            ttk.Radiobutton(durations, text=value, variable=self.duration_var, value=value).pack(anchor="w")
+
+        count = ttk.LabelFrame(main, text="6. Cantidad de Shorts", padding=10)
+        count.pack(fill="x", pady=(12, 0))
+        for value in ("3", "5", "10", "Todos los buenos"):
+            ttk.Radiobutton(count, text=value, variable=self.count_var, value=value).pack(side="left", padx=(0, 18))
+
+        ttk.Label(main, text="La duración del vídeo original no limita la duración de los Shorts. Se analiza toda la grabación.", wraplength=760).pack(anchor="w", pady=(10, 0))
+        self.generate_button = ttk.Button(main, text="GENERAR SHORTS", command=self.start)
+        self.generate_button.pack(fill="x", pady=(14, 8), ipady=7)
+        self.progress = ttk.Progressbar(main, mode="indeterminate")
+        self.progress.pack(fill="x")
+        ttk.Label(main, textvariable=self.status_var).pack(anchor="w", pady=(5, 8))
+        ttk.Label(main, text="Registro de actividad", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        self.log_box = tk.Text(main, height=12, wrap="word", state="disabled", font=("Consolas", 9))
+        self.log_box.pack(fill="both", expand=True, pady=(4, 0))
+        bottom = ttk.Frame(main); bottom.pack(fill="x", pady=(8, 0))
+        ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
+        ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
+
+    def choose_video(self):
+        path = filedialog.askopenfilename(title="Seleccionar vídeo", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm"), ("Todos los archivos", "*.*")])
+        if path:
+            self.video_var.set(path)
+
+    def start(self):
+        video = Path(self.video_var.get().strip().strip('"'))
+        if not video.is_file():
+            messagebox.showerror("Vídeo no válido", "Selecciona un vídeo existente.")
+            return
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            messagebox.showerror("FFmpeg", "No encuentro ffmpeg y ffprobe en el PATH.")
+            return
+        self.generate_button.config(state="disabled")
+        self.progress.start(12)
+        self.status_var.set("Preparando análisis...")
+        settings = {
+            "profile": self.profile_var.get(), "layout": self.layout_var.get(),
+            "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
+            "count": self.count_var.get(),
+        }
+        threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
+
+    def worker(self, video, settings):
+        try:
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            workdir = APP_DIR / "resultados" / f"{video.stem}_{stamp}"
+            clips_dir = workdir / "clips"
+            clips_dir.mkdir(parents=True, exist_ok=True)
+            self.log(f"Vídeo: {video}")
+            self.log(f"Perfil: {settings['profile']} | Cámara: {settings['layout']} | Subtítulos: {settings['subtitles']}")
+            duration, width, height = probe_video(video)
+            self.log(f"Duración original: {duration/60:.2f} minutos | Resolución: {width}x{height}")
+            if settings["layout"] in ("Webcam arriba", "Webcam abajo") and (width < GAME_X + GAME_W or height < GAME_Y + GAME_H):
+                raise RuntimeError(
+                    "El diseño con webcam requiere la captura 2560x1440 con webcam en la zona superior izquierda "
+                    "y gameplay a la derecha. Para un vlog u otro vídeo, selecciona 'Sin webcam'."
+                )
+            transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es")
+            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], settings["count"], self.log)
+            (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
+            for index, candidate in enumerate(candidates, 1):
+                output = clips_dir / f"Short_{index:02}.mp4"
+                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log)
+            self.events.put(("done", str(clips_dir)))
+        except Exception as exc:
+            self.events.put(("error", f"{type(exc).__name__}: {exc}"))
+
+    def _poll(self):
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "log":
+                    self.log_box.config(state="normal")
+                    self.log_box.insert("end", value + "\n")
+                    self.log_box.see("end")
+                    self.log_box.config(state="disabled")
+                elif kind == "done":
+                    self.progress.stop(); self.generate_button.config(state="normal")
+                    self.status_var.set("Proceso terminado correctamente.")
+                    self.last_results = value
+                    messagebox.showinfo("ShortsAI", f"Shorts generados en:\n{value}")
+                elif kind == "error":
+                    self.progress.stop(); self.generate_button.config(state="normal")
+                    self.status_var.set("Se ha producido un error.")
+                    self.log_box.config(state="normal")
+                    self.log_box.insert("end", "\nERROR: " + value + "\n")
+                    self.log_box.see("end"); self.log_box.config(state="disabled")
+                    messagebox.showerror("Error en ShortsAI", value)
+        except queue.Empty:
+            pass
+        self.root.after(100, self._poll)
+
+    def open_results(self):
+        if self.last_results and Path(self.last_results).exists():
+            os.startfile(self.last_results)
+        else:
+            results = APP_DIR / "resultados"
+            results.mkdir(exist_ok=True)
+            os.startfile(str(results))
+
+
+def main():
+    root = tk.Tk()
+    try:
+        ttk.Style().theme_use("vista")
+    except tk.TclError:
+        pass
+    ShortsAIApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
