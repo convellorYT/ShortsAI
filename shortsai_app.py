@@ -515,9 +515,51 @@ class ShortsAIApp:
                     "El diseño con webcam requiere la captura 2560x1440 con webcam en la zona superior izquierda "
                     "y gameplay a la derecha. Para un vlog u otro vídeo, selecciona 'Sin webcam'."
                 )
+            mode = settings.get("mode", "Shorts verticales")
+            if mode == "Limpiar silencios del directo":
+                silencios = detectar_silencios(video, duration, self.log, float(settings["silence_db"]), float(settings["silence_min"]))
+                tramos = intervalos_conservados(duration, silencios, float(settings["silence_padding"]))
+                output = workdir / f"{video.stem}_sin_silencios.mp4"
+                renderizar_intervalos(video, tramos, output, self.log)
+                if settings["subtitles"]:
+                    self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
+                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es")
+                    words = flatten_words(final_transcript)
+                    if words:
+                        ass_path = workdir / "subtitulos_horizontal.ass"
+                        make_ass(words, ass_path, vertical_layout=False, style=settings["subtitle_style"])
+                        escaped = str(ass_path.resolve()).replace(chr(92), "/").replace(":", chr(92) + ":")
+                        subtitled = workdir / f"{video.stem}_sin_silencios_subtitulado.mp4"
+                        run_command([ffmpeg_path(), "-y", "-i", str(output), "-vf", "subtitles=filename='" + escaped + "'", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "copy", "-movflags", "+faststart", str(subtitled)], self.log)
+                self.events.put(("done", str(workdir)))
+                return
+
             transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es")
             senales = analizar_senales(video, duration, workdir, self.log)
-            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], settings["count"], self.log, senales)
+            cantidad = "Todos los buenos" if mode == "Mejores momentos horizontales" else settings["count"]
+            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], cantidad, self.log, senales)
+            if mode == "Mejores momentos horizontales":
+                candidates = recortar_a_duracion(candidates, int(settings["target_minutes"]) * 60)
+                if settings["horizontal_choice"] == "Elegir manualmente":
+                    review_file = workdir / "revisar_momentos.json"
+                    review_file.write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
+                    self.events.put(("review_file", str(review_file)))
+                    raise RuntimeError("Selección manual preparada. Abre revisar_momentos.json, edita la lista de momentos y vuelve a procesar en modo automático. La selección manual interactiva se añadirá en la siguiente revisión.")
+                (workdir / "momentos_seleccionados.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
+                output = workdir / f"{video.stem}_mejores_momentos_horizontal.mp4"
+                renderizar_intervalos(video, [(float(x["start"]), float(x["end"])) for x in candidates], output, self.log)
+                if settings["subtitles"]:
+                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es")
+                    words = flatten_words(final_transcript)
+                    if words:
+                        ass_path = workdir / "subtitulos_compilacion.ass"
+                        make_ass(words, ass_path, vertical_layout=False, style=settings["subtitle_style"])
+                        escaped = str(ass_path.resolve()).replace(chr(92), "/").replace(":", chr(92) + ":")
+                        subtitled = workdir / f"{video.stem}_mejores_momentos_subtitulado.mp4"
+                        run_command([ffmpeg_path(), "-y", "-i", str(output), "-vf", "subtitles=filename='" + escaped + "'", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "copy", "-movflags", "+faststart", str(subtitled)], self.log)
+                self.events.put(("done", str(workdir)))
+                return
+
             (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
