@@ -23,8 +23,9 @@ def show_message(title, message):
 def schedule_cleanup(path):
     # Windows no permite borrar el ejecutable helper mientras sigue en uso.
     # Un cmd independiente espera a que termine y elimina solo su carpeta temporal.
+    command = f'timeout /t 4 /nobreak >nul & rmdir /s /q "{path}"'
     subprocess.Popen(
-        ["cmd.exe", "/c", "timeout", "/t", "4", "/nobreak", ">", "nul", "&", "rmdir", "/s", "/q", str(path)],
+        ["cmd.exe", "/c", command],
         close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
 
