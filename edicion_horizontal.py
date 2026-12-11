@@ -153,6 +153,33 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     if not merged:
         raise ValueError("Los intervalos de montaje no son válidos.")
 
+    # FFmpeg construye un árbol interno para cada término de select/aselect.
+    # En grabaciones largas, la detección de silencios puede producir miles
+    # de tramos y agotar la memoria al analizar una expresión gigantesca.
+    # Si ocurre, se conservan también las pausas más cortas hasta limitar el
+    # filtro a un tamaño manejable. Solo se reintroduce silencio; nunca se
+    # descarta contenido hablado o de gameplay adicional.
+    max_filter_segments = 500
+    if len(merged) > max_filter_segments:
+        gaps = sorted(
+            merged[i + 1][0] - merged[i][1]
+            for i in range(len(merged) - 1)
+        )
+        gap_threshold = gaps[len(gaps) - max_filter_segments]
+        compacted = [merged[0]]
+        for start, end in merged[1:]:
+            previous_start, previous_end = compacted[-1]
+            if start - previous_end <= gap_threshold + 1e-9:
+                compacted[-1] = (previous_start, end)
+            else:
+                compacted.append((start, end))
+        log(
+            f"Optimización de montaje: {len(merged)} tramos reducidos a "
+            f"{len(compacted)} para evitar agotar la memoria de FFmpeg. "
+            f"Se mantienen las pausas más cortas (hasta {gap_threshold:.3f} s)."
+        )
+        merged = compacted
+
     # La expresión se guarda en un archivo para evitar límites de longitud
     # de la línea de comandos. Comas escapadas son sintaxis de FFmpeg.
     ranges = "+".join(
