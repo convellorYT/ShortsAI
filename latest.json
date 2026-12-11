@@ -1,6 +1,6 @@
 {
   "app": "ShortsAI",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "minimum_updater": "0.1.0",
   "channel": "stable",
   "files": [
@@ -11,6 +11,7 @@
     "renderizar_clips.py",
     "subtitular_clips.py",
     "subtitle_editor.py",
-    "shortsai_updater.py"
+    "shortsai_updater.py",
+    "analisis_multimodal.py"
   ]
 }
