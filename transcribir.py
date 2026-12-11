@@ -17,7 +17,7 @@ _DLL_HANDLES = []
 
 
 def _preparar_cuda(log, app_dir=None):
-    base = Path(app_dir) if app_dir else Path(__file__).resolve().parent
+    base = Path(app_dir) if app_dir else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent)
     rutas = [
         base / "cuda-libs",
         Path(sys.prefix) / "Lib/site-packages/nvidia/cublas/bin",
@@ -67,11 +67,20 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
 
     try:
         model = WhisperModel(model_size, device="cuda", compute_type="float16")
-    except Exception as exc:
-        raise RuntimeError(
-            "No se pudo iniciar Whisper en la GPU. Comprueba CUDA, cuBLAS y cuDNN. "
-            "Detalle: " + str(exc)
-        ) from exc
+        log_callback("Faster-Whisper está utilizando la GPU NVIDIA (CUDA).")
+    except Exception as gpu_exc:
+        log_callback(
+            "No se pudo iniciar CUDA; se usará la CPU (int8). "
+            "Si tienes una GPU NVIDIA, revisa los controladores y las bibliotecas CUDA. "
+            f"Detalle CUDA: {gpu_exc}"
+        )
+        try:
+            model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        except Exception as cpu_exc:
+            raise RuntimeError(
+                "No se pudo iniciar Faster-Whisper ni en GPU ni en CPU. "
+                f"CUDA: {gpu_exc} | CPU: {cpu_exc}"
+            ) from cpu_exc
 
     def run(vad_filter):
         kwargs = dict(
