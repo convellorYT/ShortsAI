@@ -3,6 +3,7 @@ name: Build ShortsAI for Windows
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags:
       - "v*"
 
@@ -31,6 +32,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install "pyinstaller>=6.11,<7"
+
+      - name: Validate Python syntax
+        run: python -m py_compile shortsai_app.py transcribir.py subtitle_editor.py edicion_horizontal.py analisis_multimodal.py
 
       - name: Build application folder
         run: pyinstaller --noconfirm --clean ShortsAI.spec
