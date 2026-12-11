@@ -45,7 +45,8 @@ def _timestamp_srt(seconds):
     return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
 
 
-def transcribir_video(video, output_dir, log_callback=print, model_size="small", language=None):
+def transcribir_video(video, output_dir, log_callback=print, model_size="small", language=None,
+                     audio_stream_index=1, ffmpeg_executable=None):
     """Transcribe el vídeo entero. Devuelve (segmentos, info)."""
     video = Path(video)
     output_dir = Path(output_dir)
@@ -53,6 +54,35 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
 
     if not video.is_file():
         raise FileNotFoundError(f"No existe el vídeo: {video}")
+
+    # OBS suele guardar el juego en la pista 1 y el micrófono en la pista 2.
+    # Extraemos explícitamente la segunda pista para que Whisper no transcriba el juego.
+    import subprocess
+    import shutil
+    import tempfile
+    ffmpeg = ffmpeg_executable or shutil.which("ffmpeg")
+    if not ffmpeg:
+        base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+        candidate = base / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        if candidate.is_file():
+            ffmpeg = str(candidate)
+    if not ffmpeg:
+        raise RuntimeError("No encuentro FFmpeg para extraer la pista de voz.")
+    audio_path = output_dir / "audio_voz_transcripcion.wav"
+    extract = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+               "-map", f"0:a:{int(audio_stream_index)}", "-vn", "-ac", "1", "-ar", "16000",
+               "-c:a", "pcm_s16le", str(audio_path)]
+    extracted = subprocess.run(extract, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=None)
+    selected_stream = int(audio_stream_index)
+    if extracted.returncode != 0 or not audio_path.is_file() or audio_path.stat().st_size == 0:
+        log_callback(f"No se pudo extraer la pista de audio {selected_stream + 1}; se probará la primera pista.")
+        extract[extract.index("-map") + 1] = "0:a:0"
+        extracted = subprocess.run(extract, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        selected_stream = 0
+    if extracted.returncode != 0 or not audio_path.is_file() or audio_path.stat().st_size == 0:
+        raise RuntimeError("No se pudo extraer ninguna pista de audio. " + (extracted.stderr or "")[-1200:])
+    log_callback(f"Audio de voz extraído desde la pista {selected_stream + 1}.")
 
     _preparar_cuda(log_callback)
     log_callback(f"Cargando Faster-Whisper {model_size} en CUDA...")
@@ -92,7 +122,7 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
         if language:
             kwargs["language"] = language
         log_callback("Transcribiendo vídeo completo" + (" con VAD..." if vad_filter else " sin VAD..."))
-        segments_iter, info = model.transcribe(str(video), **kwargs)
+        segments_iter, info = model.transcribe(str(audio_path), **kwargs)
         # Importante: consumir el generador entero antes de cerrar el modelo.
         segments = list(segments_iter)
         return segments, info
@@ -152,6 +182,10 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
         f"Idioma detectado: {info.language}. Duración: {info.duration:.1f} s."
     )
     del model
+    try:
+        audio_path.unlink()
+    except OSError:
+        pass
     return data, info
 
 
