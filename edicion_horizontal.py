@@ -194,9 +194,9 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
                 cmd = cmd[:cmd.index("-c:v")] + fallback + cmd[cmd.index("-c:a"):]
                 code, diagnostics = ejecutar(cmd)
             if code:
-                detail = "\\n".join(diagnostics[-30:])
+                detail = "\n".join(diagnostics[-30:])
                 raise RuntimeError(
-                    f"FFmpeg no pudo procesar el bloque {chunk_index} (código {code}).\\n{detail}"
+                    f"FFmpeg no pudo procesar el bloque {chunk_index} (código {code}).\n{detail}"
                 )
             if not part_path.is_file() or part_path.stat().st_size == 0:
                 raise RuntimeError(f"FFmpeg no generó el bloque {chunk_index}.")
@@ -204,7 +204,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
 
         concat_file = temp_path / "lista_concat.txt"
         concat_file.write_text(
-            "".join(f"file '{p.name}'\\n" for p in rendered),
+            "".join(f"file '{p.name}'\n" for p in rendered),
             encoding="utf-8", newline="\n"
         )
         final_cmd = [
@@ -217,8 +217,8 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         log("Uniendo los bloques sin volver a codificar...")
         code, diagnostics = ejecutar(final_cmd)
         if code:
-            detail = "\\n".join(diagnostics[-30:])
-            raise RuntimeError(f"FFmpeg no pudo unir los bloques (código {code}).\\n{detail}")
+            detail = "\n".join(diagnostics[-30:])
+            raise RuntimeError(f"FFmpeg no pudo unir los bloques (código {code}).\n{detail}")
 
     return Path(destino)
 
