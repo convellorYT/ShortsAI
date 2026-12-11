@@ -1,0 +1,135 @@
+# -*- coding: utf-8 -*-
+"""Señales audiovisuales ligeras para priorizar momentos de ShortsAI.
+
+No clasifica semánticamente objetos ni emociones: mide movimiento/cambios visuales
+y energía/picos de audio. La voz y su contenido se analizan con Faster-Whisper.
+Solo necesita FFmpeg y la biblioteca estándar de Python.
+"""
+import math
+import subprocess
+import wave
+from array import array
+from pathlib import Path
+
+
+def _normalizar(valores):
+    positivos = sorted(v for v in valores if v > 0)
+    if not positivos:
+        return [0.0] * len(valores)
+    limite = positivos[min(len(positivos) - 1, int(len(positivos) * 0.90))]
+    if limite <= 0:
+        return [0.0] * len(valores)
+    return [min(1.0, max(0.0, v / limite)) for v in valores]
+
+
+def _leer_video(video, duracion, log):
+    """Mide diferencias entre fotogramas consecutivos muestreados a 1 fps."""
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video),
+        "-an", "-vf", "fps=1,scale=160:90:flags=fast_bilinear,format=gray",
+        "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"
+    ]
+    frame_bytes = 160 * 90
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    cambios = []
+    anterior = None
+    try:
+        while True:
+            frame = process.stdout.read(frame_bytes)
+            if len(frame) != frame_bytes:
+                break
+            if anterior is None:
+                cambios.append(0.0)
+            else:
+                # Submuestreo determinista para reducir el coste de CPU.
+                diferencia = sum(abs(frame[i] - anterior[i]) for i in range(0, frame_bytes, 8))
+                cambios.append(diferencia / ((frame_bytes + 7) // 8 * 255))
+            anterior = frame
+            if len(cambios) % 600 == 0:
+                log(f"Análisis visual: {len(cambios)} fotogramas muestreados...")
+        error = process.stderr.read().decode("utf-8", errors="replace")
+        code = process.wait()
+        if code:
+            raise RuntimeError("FFmpeg no pudo analizar los fotogramas: " + error[-1200:])
+    finally:
+        if process.poll() is None:
+            process.kill()
+    esperado = max(1, int(math.ceil(duracion)))
+    cambios = (cambios + [0.0] * esperado)[:esperado]
+    return _normalizar(cambios)
+
+
+def _leer_audio(video, duracion, workdir, log):
+    """Extrae audio mono a 8 kHz y calcula RMS/picos por bloques de medio segundo."""
+    wav_path = Path(workdir) / "audio_analisis_temporal.wav"
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+        "-vn", "-ac", "1", "-ar", "8000", "-c:a", "pcm_s16le", str(wav_path)
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        log("No se pudo extraer audio para análisis de intensidad; se continuará con imagen y voz.")
+        return [0.0] * max(1, int(math.ceil(duracion)))
+    energias = []
+    try:
+        with wave.open(str(wav_path), "rb") as wav:
+            if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+                return [0.0] * max(1, int(math.ceil(duracion)))
+            while True:
+                raw = wav.readframes(4000)  # 0,5 segundos
+                if not raw:
+                    break
+                muestras = array("h")
+                muestras.frombytes(raw)
+                if not muestras:
+                    energias.append(0.0)
+                    continue
+                suma = sum(int(x) * int(x) for x in muestras)
+                rms = math.sqrt(suma / len(muestras)) / 32768.0
+                pico = max(abs(int(x)) for x in muestras) / 32768.0
+                energias.append(min(1.0, rms * 1.7 + pico * 0.25))
+    finally:
+        try:
+            wav_path.unlink()
+        except OSError:
+            pass
+    por_segundo = []
+    for index in range(0, len(energias), 2):
+        bloque = energias[index:index + 2]
+        por_segundo.append(max(bloque) if bloque else 0.0)
+    esperado = max(1, int(math.ceil(duracion)))
+    por_segundo = (por_segundo + [0.0] * esperado)[:esperado]
+    return _normalizar(por_segundo)
+
+
+def analizar_senales(video, duracion, workdir, log=print):
+    """Devuelve listas por segundo: movimiento visual y energía de audio."""
+    log("Analizando imagen: movimiento y cambios entre fotogramas...")
+    visual = _leer_video(video, duracion, log)
+    log("Analizando audio: intensidad y picos...")
+    audio = _leer_audio(video, duracion, workdir, log)
+    log("Análisis audiovisual terminado.")
+    return {"visual": visual, "audio": audio}
+
+
+def puntuacion_ventana(senales, inicio, fin, perfil):
+    """Resume la actividad más alta de una ventana en escala 0..1."""
+    if not senales:
+        return 0.0, 0.0
+    a = max(0, int(inicio))
+    b = min(len(senales.get("visual", [])), max(a + 1, int(math.ceil(fin))))
+    if b <= a:
+        return 0.0, 0.0
+
+    def top_media(values):
+        fragmento = values[a:b]
+        if not fragmento:
+            return 0.0
+        top = sorted(fragmento, reverse=True)[:max(1, len(fragmento) // 5)]
+        return sum(top) / len(top)
+
+    visual = top_media(senales.get("visual", []))
+    audio = top_media(senales.get("audio", []))
+    # Ambos perfiles usan ambas modalidades, pero gameplay pondera algo más
+    # la actividad visual y vlog la dinámica de audio.
+    return visual, audio
