@@ -8,7 +8,9 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Encuadre con webcam arriba/abajo o vídeo adaptado a vertical.
 - Selección de duración y cantidad de clips.
 - Editor de subtítulos: fuente, tamaño, colores, contorno, sombra, posición, fondo y estilo de animación.
-- Transcripción y análisis del contenido hablado con Faster-Whisper y aceleración CUDA cuando el equipo la admite.
+- Transcripción de voz con Faster-Whisper: en grabaciones OBS multipista se usa la pista 2 (micrófono) y la pista 1 queda disponible para analizar el audio del juego.
+- Detección de silencios basada en la pista de micrófono, con fallback a la pista 1 si no existe la segunda pista.
+- En la limpieza de silencios se conservan las dos pistas de audio de OBS en el vídeo resultante.
 - Análisis audiovisual multimodal ligero: actividad/movimiento visual entre fotogramas y energía/picos de audio, combinado con la transcripción para puntuar ventanas.
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
@@ -48,10 +50,10 @@ ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-W
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.
 - **Selección manual:** muestra una lista de momentos puntuados para incluir o excluir antes de montar el vídeo.
 
-Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector se basa en el nivel del audio mezclado: música, ruido de fondo o un micrófono abierto pueden impedir que una pausa de voz se detecte como silencio. Revisa el resultado, especialmente en grabaciones con música. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
+Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector analiza la pista de micrófono (pista 2 de OBS) y no el audio del juego. En grabaciones con una sola pista usa la primera disponible. La limpieza conserva las pistas de juego y micrófono por separado. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
 
 
-## Ejecutable de Windows (0.5.0)
+## Ejecutable de Windows (0.6.1)
 
 ShortsAI dispone de una compilación portable para Windows x64 generada mediante PyInstaller en modo carpeta (`onedir`). El paquete de publicación incluye la aplicación y las herramientas FFmpeg/FFprobe. No requiere instalar Python ni crear un entorno virtual.
 
