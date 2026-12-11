@@ -428,11 +428,23 @@ class ShortsAIApp:
         self.silence_padding_var = tk.StringVar(value="0.35")
         self.status_var = tk.StringVar(value="Selecciona un vídeo para empezar.")
         self.last_results = None
+        self.log_file = None
+        self.log_lock = threading.Lock()
         self._build_ui()
         self.root.after(100, self._poll)
 
     def log(self, message):
-        self.events.put(("log", str(message)))
+        line = str(message)
+        # Persistimos cada línea para que el progreso de FFmpeg no haga perder datos.
+        log_path = self.log_file
+        if log_path:
+            try:
+                with self.log_lock:
+                    with Path(log_path).open("a", encoding="utf-8") as stream:
+                        stream.write(line + "\\n")
+            except OSError:
+                pass
+        self.events.put(("log", line))
 
     def _build_ui(self):
         main = ttk.Frame(self.root, padding=16)
@@ -714,7 +726,13 @@ class ShortsAIApp:
             workdir = RESULTS_DIR / f"{video.stem[:60]}_{stamp}"
             clips_dir = workdir / "clips"
             clips_dir.mkdir(parents=True, exist_ok=True)
+            self.log_file = workdir / "registro_proceso.txt"
+            self.log_file.write_text(
+                f"Registro de ShortsAI\\nInicio: {datetime.now().isoformat(timespec='seconds')}\\n\\n",
+                encoding="utf-8"
+            )
             self.log(f"Vídeo: {video}")
+            self.log(f"Registro completo: {self.log_file}")
             self.log(f"Perfil: {settings['profile']} | Cámara: {settings['layout']} | Subtítulos: {settings['subtitles']}")
             duration, width, height = probe_video(video)
             self.log(f"Duración original: {duration/60:.2f} minutos | Resolución: {width}x{height}")
@@ -739,6 +757,8 @@ class ShortsAIApp:
                         escaped = str(ass_path.resolve()).replace(chr(92), "/").replace(":", chr(92) + ":")
                         subtitled = workdir / f"{video.stem}_sin_silencios_subtitulado.mp4"
                         run_command([ffmpeg_path(), "-y", "-i", str(output), "-vf", "subtitles=filename='" + escaped + "'", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "copy", "-movflags", "+faststart", str(subtitled)], self.log)
+                self.log("Proceso finalizado correctamente.")
+                self.log(f"Carpeta de resultados: {workdir}")
                 self.events.put(("done", str(workdir)))
                 return
 
@@ -776,9 +796,13 @@ class ShortsAIApp:
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
                 render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"])
+            self.log("Proceso finalizado correctamente.")
+            self.log(f"Carpeta de resultados: {clips_dir}")
             self.events.put(("done", str(clips_dir)))
         except Exception as exc:
-            self.events.put(("error", f"{type(exc).__name__}: {exc}\n\nDetalles técnicos:\n{traceback.format_exc()}"))
+            error_text = f"{type(exc).__name__}: {exc}\n\nDetalles técnicos:\n{traceback.format_exc()}"
+            self.log("ERROR: " + error_text)
+            self.events.put(("error", error_text))
 
     def _poll(self):
         try:
@@ -815,14 +839,23 @@ class ShortsAIApp:
                     self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Proceso terminado correctamente.")
                     self.last_results = value
-                    messagebox.showinfo("ShortsAI", f"Shorts generados en:\n{value}")
+                    log_path = Path(value).parent / "registro_proceso.txt"
+                    if not log_path.is_file():
+                        log_path = Path(value) / "registro_proceso.txt"
+                    messagebox.showinfo(
+                        "ShortsAI",
+                        f"Proceso terminado.\\n\\nResultados:\\n{value}\\n\\n"
+                        f"Registro completo:\\n{log_path if log_path.is_file() else 'No disponible'}"
+                    )
                 elif kind == "error":
                     self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Se ha producido un error.")
                     self.log_box.config(state="normal")
                     self.log_box.insert("end", "\nERROR: " + value + "\n")
                     self.log_box.see("end"); self.log_box.config(state="disabled")
-                    messagebox.showerror("Error en ShortsAI", value)
+                    log_path = self.log_file
+                    suffix = f"\\n\\nRegistro completo: {log_path}" if log_path else ""
+                    messagebox.showerror("Error en ShortsAI", value + suffix)
         except queue.Empty:
             pass
         self.root.after(100, self._poll)
