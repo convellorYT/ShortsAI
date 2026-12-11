@@ -9,6 +9,25 @@ import sys
 import time
 from pathlib import Path
 
+def show_message(title, message):
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo(title, message)
+        root.destroy()
+    except Exception:
+        pass
+
+def schedule_cleanup(path):
+    # Windows no permite borrar el ejecutable helper mientras sigue en uso.
+    # Un cmd independiente espera a que termine y elimina solo su carpeta temporal.
+    subprocess.Popen(
+        ["cmd.exe", "/c", "timeout", "/t", "4", "/nobreak", ">", "nul", "&", "rmdir", "/s", "/q", str(path)],
+        close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    )
+
 
 def wait_for_process_exit(pid):
     if os.name == "nt":
@@ -31,11 +50,15 @@ def wait_for_process_exit(pid):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pid", required=True, type=int)
-    parser.add_argument("--target", required=True)
-    parser.add_argument("--stage", required=True)
+    parser.add_argument("--pid", type=int)
+    parser.add_argument("--target")
+    parser.add_argument("--stage")
     parser.add_argument("--preserve", default="resultados;backups;config_subtitulos.json;modelos;cuda-libs")
     args = parser.parse_args()
+    if not args.pid or not args.target or not args.stage:
+        show_message("Actualizador de ShortsAI",
+                     "Este archivo es un componente interno. Para actualizar, abre ShortsAI y pulsa «Actualizar ShortsAI».")
+        return 0
 
     target = Path(args.target).resolve()
     stage = Path(args.stage).resolve()
@@ -69,7 +92,11 @@ def main():
         raise
 
     subprocess.Popen([str(target / "ShortsAI.exe")], cwd=str(target), close_fds=True)
-    # Conservamos la copia anterior por si el usuario necesita recuperar datos.
+    # Mantener únicamente la copia de seguridad más reciente.
+    for old_backup in target.parent.glob(target.name + ".backup-*"):
+        if old_backup != backup:
+            shutil.rmtree(old_backup, ignore_errors=True)
+    schedule_cleanup(stage.parent)
     return 0
 
 
@@ -77,13 +104,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        try:
-            import tkinter as tk
-            from tkinter import messagebox
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showerror("Actualización de ShortsAI", str(exc))
-            root.destroy()
-        except Exception:
-            pass
+        show_message("Error al actualizar ShortsAI", str(exc))
         raise
