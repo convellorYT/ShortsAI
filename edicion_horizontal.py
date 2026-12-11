@@ -108,17 +108,26 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         audio_count = 1
     audio_count = 2 if audio_count >= 2 else 1
 
-    filtros = []
-    for i, (a, b) in enumerate(intervalos):
-        filtros.append(f"[0:v:0]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{i}]")
-        for track in range(audio_count):
-            filtros.append(f"[0:a:{track}]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{track}_{i}]")
-    entradas = "".join(
-        f"[v{i}]" + "".join(f"[a{track}_{i}]" for track in range(audio_count))
-        for i in range(len(intervalos))
+    # Selección por timestamps en una sola pasada. La implementación anterior
+    # creaba trim/atrim por cada intervalo (cientos de ramas que decodificaban
+    # repetidamente el mismo vídeo). select/aselect leen cada stream una vez.
+    intervalos = sorted(
+        (max(0.0, float(a)), max(0.0, float(b)))
+        for a, b in intervalos if float(b) > float(a)
     )
-    outputs = "".join(f"[outa{track}]" for track in range(audio_count))
-    filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a={audio_count}[outv]{outputs}")
+    if not intervalos:
+        raise ValueError("Los intervalos de montaje no son válidos.")
+
+    rangos = "+".join(
+        f"between(t,{a:.6f},{b:.6f})" for a, b in intervalos
+    )
+    filtros = [
+        f"[0:v:0]select='{rangos}',setpts=N/(FRAME_RATE*TB)[outv]"
+    ]
+    for track in range(audio_count):
+        filtros.append(
+            f"[0:a:{track}]aselect='{rangos}',asetpts=N/SR/TB[outa{track}]"
+        )
 
     import tempfile
     graph_path = None
