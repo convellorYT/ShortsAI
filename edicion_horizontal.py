@@ -180,18 +180,34 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         )
         merged = compacted
 
-    # La expresión se guarda en un archivo para evitar límites de longitud
-    # de la línea de comandos. Comas escapadas son sintaxis de FFmpeg.
-    ranges = "+".join(
-        f"gte(t\\,{start:.6f})*lt(t\\,{end:.6f})" for start, end in merged
-    )
-    graph = [
-        f"[0:v:0]select='{ranges}',setpts=N/({fps:.8f}*TB)[vout]"
-    ]
-    for index in range(len(audio_streams)):
+    # No usar select/aselect con una expresión OR gigantesca: FFmpeg intenta
+    # analizarla como un árbol enorme y puede agotar memoria incluso con 500
+    # intervalos. En su lugar, recortar cada tramo con trim/atrim y unirlos
+    # mediante el filtro concat, manteniendo el mismo orden para vídeo y audio.
+    graph = []
+    concat_inputs = []
+    for segment_index, (start, end) in enumerate(merged):
+        video_label = f"v{segment_index}"
         graph.append(
-            f"[0:a:{index}]aselect='{ranges}',asetpts=N/SR/TB[aout{index}]"
+            f"[0:v:0]trim=start={start:.6f}:end={end:.6f},"
+            f"setpts=PTS-STARTPTS[{video_label}]"
         )
+        concat_inputs.append(f"[{video_label}]")
+        for audio_index in range(len(audio_streams)):
+            audio_label = f"a{audio_index}_{segment_index}"
+            graph.append(
+                f"[0:a:{audio_index}]atrim=start={start:.6f}:end={end:.6f},"
+                f"asetpts=PTS-STARTPTS[{audio_label}]"
+            )
+            concat_inputs.append(f"[{audio_label}]")
+
+    audio_count = len(audio_streams)
+    concat_outputs = ["[vout]"] + [f"[aout{i}]" for i in range(audio_count)]
+    graph.append(
+        "".join(concat_inputs)
+        + f"concat=n={len(merged)}:v=1:a={audio_count}"
+        + "".join(concat_outputs)
+    )
 
     ffmpeg = ffmpeg_executable()
     usar_nvenc = _nvenc_disponible(ffmpeg)
