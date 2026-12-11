@@ -27,11 +27,13 @@ def main():
                      ("-bf", "2"), ("-g", "50")):
         pos = nvenc.index(expected[0])
         assert nvenc[pos + 1] == expected[1], f"Configuración NVENC incorrecta: {expected}"
+    cuda_nvenc = _nvenc_video_args(25.0, hardware_frames=True)
+    assert "-pix_fmt" not in cuda_nvenc, "La ruta CUDA no debe provocar una descarga/conversión a CPU"
 
     with tempfile.TemporaryDirectory(prefix="sai_ffmpeg_test_") as folder:
         root = Path(folder)
         source = root / "input_two_audio.mp4"
-        output = root / "output_two_audio.mp4"
+        output = root / "output_two_audio.mkv"
         run([
             ffmpeg_executable(), "-y", "-hide_banner",
             "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=50",
@@ -48,17 +50,28 @@ def main():
         renderizar_intervalos(source, intervals, output, log=print)
         probe = run([
             ffprobe_executable(), "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,width,height,avg_frame_rate,duration:format=duration", "-of", "json", str(output)
+            "stream=codec_type,codec_name,width,height,avg_frame_rate:format=duration,format_name", "-of", "json", str(output)
         ])
         data = json.loads(probe.stdout)
         audio_tracks = [x for x in data.get("streams", []) if x.get("codec_type") == "audio"]
         duration = float(data.get("format", {}).get("duration", 0))
+        assert "matroska" in data.get("format", {}).get("format_name", ""), "La salida horizontal debe ser MKV"
         assert len(audio_tracks) == 2, f"Se esperaban 2 pistas de audio y hay {len(audio_tracks)}"
         video_track = next(x for x in data["streams"] if x.get("codec_type") == "video")
         assert (video_track["width"], video_track["height"]) == (320, 180), "Se cambió la resolución original"
         assert video_track["avg_frame_rate"] == "25/1", f"FPS no preservados: {video_track['avg_frame_rate']}"
-        audio_durations = [float(track["duration"]) for track in audio_tracks if track.get("duration")]
-        assert len(audio_durations) == 2 and abs(audio_durations[0] - audio_durations[1]) < 0.1, "Las pistas de audio quedaron desincronizadas"
+        packet_data = json.loads(run([
+            ffprobe_executable(), "-v", "error", "-select_streams", "a",
+            "-show_packets", "-show_entries", "packet=stream_index,pts_time,duration_time",
+            "-of", "json", str(output)
+        ]).stdout)
+        audio_ends = {}
+        for packet in packet_data.get("packets", []):
+            if packet.get("pts_time") is not None and packet.get("duration_time") is not None:
+                stream_index = packet["stream_index"]
+                end = float(packet["pts_time"]) + float(packet["duration_time"])
+                audio_ends[stream_index] = max(audio_ends.get(stream_index, end), end)
+        assert len(audio_ends) == 2 and max(audio_ends.values()) - min(audio_ends.values()) < 0.1, "Las pistas de audio quedaron desincronizadas"
         assert 18.0 <= duration <= 22.0, f"Duración inesperada del montaje de 500 cortes: {duration}"
 
         # La pista ASS debe quedar seleccionable y el remux no debe recodificar

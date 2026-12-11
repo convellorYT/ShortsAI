@@ -93,15 +93,19 @@ def _nvenc_disponible(ffmpeg):
         return False
 
 
-def _nvenc_video_args(fps):
+def _nvenc_video_args(fps, hardware_frames=False):
     """Parámetros equivalentes a la configuración NVENC de OBS del usuario."""
-    return [
+    args = [
         "-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "18",
         "-preset", "p5", "-tune", "hq", "-multipass", "fullres",
         "-profile:v", "high", "-spatial-aq", "1", "-rc-lookahead", "0",
-        "-bf", "2", "-g", str(max(1, round(float(fps) * 2))),
-        "-pix_fmt", "yuv420p"
+        "-bf", "2", "-g", str(max(1, round(float(fps) * 2)))
     ]
+    # NVENC acepta frames CUDA directamente. No fijar yuv420p en esta ruta:
+    # hacerlo puede forzar una descarga/conversión de frames en CPU.
+    if not hardware_frames:
+        args += ["-pix_fmt", "yuv420p"]
+    return args
 
 
 def exportar_srt(words, destino):
@@ -270,29 +274,55 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     ffmpeg = ffmpeg_executable()
     usar_nvenc = _nvenc_disponible(ffmpeg)
     if usar_nvenc:
-        video_args = _nvenc_video_args(fps)
         log("Codificación NVIDIA NVENC: QP constante 18, P5, HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, 2 B-frames y GOP de 2 s.")
+        attempts = [
+            ("NVDEC + NVENC", True, _nvenc_video_args(fps, hardware_frames=True)),
+            ("decodificación CPU + NVENC", False, _nvenc_video_args(fps)),
+            ("decodificación CPU + x264", False,
+             ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]),
+        ]
     else:
-        video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
         log("NVENC no está disponible; se usará x264 ultrafast.")
+        attempts = [
+            ("decodificación CPU + x264", False,
+             ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]),
+        ]
 
     with tempfile.TemporaryDirectory(prefix="shortsai_select_") as temp_dir:
         graph_path = Path(temp_dir) / "montaje_filter.txt"
         graph_path.write_text(";\n".join(graph) + "\n", encoding="utf-8", newline="\n")
-        cmd = [
-            ffmpeg, "-y", "-hide_banner", "-i", str(video),
-            "-/filter_complex", str(graph_path),
-            "-map", "[vout]"
-        ]
-        for index in range(len(audio_streams)):
-            cmd += ["-map", f"[aout{index}]"]
-        cmd += video_args
-        if audio_streams:
-            cmd += ["-c:a", "aac", "-b:a", "192k"]
-        cmd += [
-            "-r", f"{fps:.8f}", "-fps_mode", "cfr",
-            "-movflags", "+faststart", str(destino)
-        ]
+
+        def build_command(hwdecode, video_args):
+            cmd = [ffmpeg, "-y", "-hide_banner"]
+            if hwdecode:
+                # Mantiene los frames decodificados en memoria CUDA; select y
+                # setpts solo leen/cambian metadatos y NVENC recibe los frames GPU.
+                cmd += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+            cmd += ["-i", str(video), "-/filter_complex", str(graph_path), "-map", "[vout]"]
+            for index in range(len(audio_streams)):
+                cmd += ["-map", f"[aout{index}]"]
+            cmd += video_args
+            if audio_streams:
+                cmd += ["-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-r", f"{fps:.8f}", "-fps_mode", "cfr", str(destino)]
+            return cmd
+
+        def run_attempt(cmd):
+            try:
+                process = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1
+                )
+            except OSError as exc:
+                return 127, [f"No se pudo iniciar FFmpeg: {exc}"]
+            diagnostics = []
+            for line in process.stdout:
+                if line.strip():
+                    diagnostics.append(line.rstrip())
+                    if len(diagnostics) > 100:
+                        diagnostics.pop(0)
+                    log(line.strip())
+            return process.wait(), diagnostics
 
         total = sum(end - start for start, end in merged)
         log(
@@ -300,47 +330,35 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
             f"de audio, {total:.1f} s seleccionados."
         )
         log("Vídeo, audio del juego y micrófono se recortan con los mismos tiempos.")
-        p = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", bufsize=1
-        )
-        diagnostics = []
-        for line in p.stdout:
-            if line.strip():
-                diagnostics.append(line.rstrip())
-                if len(diagnostics) > 100:
-                    diagnostics.pop(0)
-                log(line.strip())
-        code = p.wait()
-        if code and usar_nvenc:
-            log("NVENC ha fallado. Reintentando el mismo montaje con x264...")
-            try:
-                if os.path.exists(destino):
-                    os.remove(destino)
-            except OSError:
-                pass
-            fallback_cmd = cmd[:]
-            codec_pos = fallback_cmd.index("-c:v")
-            audio_pos = fallback_cmd.index("-c:a") if "-c:a" in fallback_cmd else len(fallback_cmd)
-            fallback_cmd = (
-                fallback_cmd[:codec_pos]
-                + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
-                + fallback_cmd[audio_pos:]
-            )
-            p = subprocess.Popen(
-                fallback_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1
-            )
-            diagnostics = []
-            for line in p.stdout:
-                if line.strip():
-                    diagnostics.append(line.rstrip())
-                    if len(diagnostics) > 100:
-                        diagnostics.pop(0)
-                    log(line.strip())
-            code = p.wait()
+        code, diagnostics = 1, []
+        prior_diagnostics = []
+        successful_path = None
+        for attempt_index, (path_name, hwdecode, video_args) in enumerate(attempts):
+            if attempt_index:
+                try:
+                    if os.path.exists(destino):
+                        os.remove(destino)
+                except OSError:
+                    pass
+                previous = attempts[attempt_index - 1][0]
+                if previous == "NVDEC + NVENC":
+                    log("La ruta NVDEC no ha podido procesar este vídeo; se reintentará con decodificación por CPU y NVENC.")
+                elif "NVENC" in previous:
+                    log("NVENC no pudo completar el montaje; se reintentará con x264 en CPU.")
+            log(f"Render horizontal: {path_name}.")
+            code, diagnostics = run_attempt(build_command(hwdecode, video_args))
+            if code == 0:
+                successful_path = path_name
+                break
+            prior_diagnostics.extend(diagnostics[-15:])
+        if successful_path == "NVDEC + NVENC":
+            log("Ruta GPU activa: decodificación NVDEC y codificación NVENC.")
+        elif successful_path == "decodificación CPU + NVENC":
+            log("NVENC activo; el vídeo se decodificó en CPU porque NVDEC no estaba disponible para este archivo.")
+        elif successful_path == "decodificación CPU + x264" and usar_nvenc:
+            log("Se completó el montaje con x264 en CPU como último recurso.")
         if code:
-            detail = "\n".join(diagnostics[-40:])
+            detail = "\n".join((prior_diagnostics + diagnostics)[-40:])
             raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {code}).\n{detail}")
 
     return Path(destino)
