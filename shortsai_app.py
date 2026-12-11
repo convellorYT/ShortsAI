@@ -358,6 +358,12 @@ class ShortsAIApp:
         self.subtitle_style = load_settings()
         self.duration_var = tk.StringVar(value="20–45 s")
         self.count_var = tk.StringVar(value="5")
+        self.mode_var = tk.StringVar(value="Shorts verticales")
+        self.horizontal_choice_var = tk.StringVar(value="Automático")
+        self.target_minutes_var = tk.StringVar(value="15")
+        self.silence_db_var = tk.StringVar(value="-38")
+        self.silence_min_var = tk.StringVar(value="1.2")
+        self.silence_padding_var = tk.StringVar(value="0.35")
         self.status_var = tk.StringVar(value="Selecciona un vídeo para empezar.")
         self.last_results = None
         self._build_ui()
