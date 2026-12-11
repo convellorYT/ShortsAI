@@ -17,7 +17,7 @@ def wait_for_process_exit(pid):
         if not handle:
             return
         try:
-            kernel32.WaitForSingleObject(handle, 120000)
+            kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
         finally:
             kernel32.CloseHandle(handle)
     else:
