@@ -541,10 +541,14 @@ class ShortsAIApp:
             if mode == "Mejores momentos horizontales":
                 candidates = recortar_a_duracion(candidates, int(settings["target_minutes"]) * 60)
                 if settings["horizontal_choice"] == "Elegir manualmente":
-                    review_file = workdir / "revisar_momentos.json"
-                    review_file.write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
-                    self.events.put(("review_file", str(review_file)))
-                    raise RuntimeError("Selección manual preparada. Abre revisar_momentos.json, edita la lista de momentos y vuelve a procesar en modo automático. La selección manual interactiva se añadirá en la siguiente revisión.")
+                    respuesta = threading.Event()
+                    seleccion = {}
+                    self.events.put(("review", (candidates, respuesta, seleccion)))
+                    if not respuesta.wait(timeout=3600):
+                        raise RuntimeError("Se agotó el tiempo de espera de la selección manual.")
+                    candidates = seleccion.get("items", [])
+                    if not candidates:
+                        raise RuntimeError("No has seleccionado ningún momento.")
                 (workdir / "momentos_seleccionados.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
                 output = workdir / f"{video.stem}_mejores_momentos_horizontal.mp4"
                 renderizar_intervalos(video, [(float(x["start"]), float(x["end"])) for x in candidates], output, self.log)
@@ -577,6 +581,29 @@ class ShortsAIApp:
                     self.log_box.insert("end", value + "\n")
                     self.log_box.see("end")
                     self.log_box.config(state="disabled")
+                elif kind == "review":
+                    candidates, response, selection = value
+                    dialog = tk.Toplevel(self.root)
+                    dialog.title("Elegir momentos para el vídeo horizontal")
+                    dialog.geometry("800x520")
+                    ttk.Label(dialog, text="Selecciona los momentos que quieres incluir. Puedes marcar varios.").pack(anchor="w", padx=12, pady=8)
+                    listing = tk.Listbox(dialog, selectmode="extended", font=("Consolas", 9))
+                    listing.pack(fill="both", expand=True, padx=12, pady=6)
+                    for item in candidates:
+                        start = int(item["start"]); end = int(item["end"])
+                        stamp = lambda n: f"{n//3600:02}:{(n%3600)//60:02}:{n%60:02}"
+                        listing.insert("end", f"{stamp(start)} - {stamp(end)} | Puntuación {item.get(chr(115)+chr(99)+chr(111)+chr(114)+chr(101), 0):.1f} | {item.get(chr(116)+chr(101)+chr(120)+chr(116), chr(39)+chr(39))[:100]}")
+                    listing.selection_set(0, "end")
+                    buttons = ttk.Frame(dialog); buttons.pack(fill="x", padx=12, pady=10)
+                    def accept_review():
+                        selection["items"] = [candidates[i] for i in listing.curselection()]
+                        dialog.destroy(); response.set()
+                    def cancel_review():
+                        selection["items"] = []
+                        dialog.destroy(); response.set()
+                    ttk.Button(buttons, text="Usar seleccionados", command=accept_review).pack(side="right")
+                    ttk.Button(buttons, text="Cancelar", command=cancel_review).pack(side="right", padx=8)
+                    dialog.protocol("WM_DELETE_WINDOW", cancel_review)
                 elif kind == "done":
                     self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
                     self.status_var.set("Proceso terminado correctamente.")
