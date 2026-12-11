@@ -2,6 +2,7 @@
 """Helper externo para sustituir ShortsAI cuando la aplicación ya se ha cerrado."""
 import argparse
 import ctypes
+import errno
 import os
 import shutil
 import subprocess
@@ -32,12 +33,27 @@ def schedule_cleanup(path):
 
 def wait_for_process_exit(pid):
     if os.name == "nt":
+        from ctypes import wintypes
+
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
         handle = kernel32.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
         if not handle:
-            return
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: el proceso ya terminó
+                return
+            raise ctypes.WinError(error)
         try:
-            kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+            result = kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+            if result == 0xFFFFFFFF:  # WAIT_FAILED
+                raise ctypes.WinError(ctypes.get_last_error())
+            if result != 0:  # WAIT_OBJECT_0
+                raise RuntimeError(f"Windows devolvió un estado inesperado al esperar al proceso {pid}: {result}")
         finally:
             kernel32.CloseHandle(handle)
     else:
@@ -45,8 +61,74 @@ def wait_for_process_exit(pid):
             try:
                 os.kill(int(pid), 0)
                 time.sleep(0.5)
-            except OSError:
-                return
+            except OSError as exc:
+                if exc.errno == errno.ESRCH:
+                    return
+                raise
+
+
+def rename_with_retry(source, destination, attempts=7, delay=0.5):
+    """Reintenta renombrar si Windows mantiene un bloqueo breve sobre la carpeta."""
+    source, destination = Path(source), Path(destination)
+    for attempt in range(attempts):
+        try:
+            os.replace(source, destination)
+            return
+        except OSError as exc:
+            retryable = isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32, 33)
+            if not retryable or attempt + 1 >= attempts:
+                raise
+            time.sleep(min(delay * (attempt + 1), 2.0))
+
+
+def install_staged_update(target, stage, preserved):
+    """Sustituye la instalación de forma transaccional y nunca borra el original si no pudo moverlo."""
+    target, stage = Path(target).resolve(), Path(stage).resolve()
+    if not target.is_dir():
+        raise RuntimeError(f"No se encuentra la carpeta instalada de ShortsAI: {target}")
+    if not (stage / "ShortsAI.exe").is_file() or not (stage / "_internal").is_dir():
+        raise RuntimeError("El paquete descargado no contiene ShortsAI.exe y _internal.")
+    for name in preserved:
+        if Path(name).name != name or name in ("", ".", ".."):
+            raise ValueError(f"Nombre no permitido en la lista de datos conservados: {name!r}")
+
+    suffix = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
+    backup = target.with_name(target.name + ".backup-" + suffix)
+    try:
+        rename_with_retry(target, backup)
+    except PermissionError as exc:
+        raise RuntimeError(
+            "Windows sigue denegando el cambio de nombre de la carpeta de ShortsAI "
+            f"después de varios intentos: {target}. La instalación original se ha dejado intacta. "
+            "Cierra ShortsAI y vuelve a intentarlo; si continúa, comprueba los permisos de escritura "
+            "de la unidad y que ningún antivirus esté bloqueando la carpeta."
+        ) from exc
+
+    try:
+        target.mkdir(parents=True)
+        for name in preserved:
+            old = backup / name
+            if old.exists():
+                destination = target / name
+                if old.is_dir():
+                    shutil.copytree(old, destination, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(old, destination)
+        shutil.copytree(stage, target, dirs_exist_ok=True)
+        if not (target / "ShortsAI.exe").is_file():
+            raise RuntimeError("No se encontró ShortsAI.exe después de instalar.")
+    except Exception as install_error:
+        try:
+            if target.exists():
+                shutil.rmtree(target)
+            rename_with_retry(backup, target)
+        except Exception as rollback_error:
+            raise RuntimeError(
+                f"Falló la instalación ({install_error}) y no se pudo restaurar automáticamente. "
+                f"La copia anterior sigue en {backup}; no la borres."
+            ) from rollback_error
+        raise
+    return backup
 
 
 def main():
@@ -63,34 +145,10 @@ def main():
 
     target = Path(args.target).resolve()
     stage = Path(args.stage).resolve()
-    if not (stage / "ShortsAI.exe").is_file() or not (stage / "_internal").is_dir():
-        raise RuntimeError("El paquete descargado no contiene ShortsAI.exe y _internal.")
     wait_for_process_exit(args.pid)
 
-    backup = target.with_name(target.name + ".backup-" + time.strftime("%Y%m%d-%H%M%S"))
     preserved = [name for name in args.preserve.split(";") if name]
-    moved = False
-    try:
-        os.replace(target, backup)
-        moved = True
-        target.mkdir(parents=True)
-        for name in preserved:
-            old = backup / name
-            if old.exists():
-                destination = target / name
-                if old.is_dir():
-                    shutil.copytree(old, destination, dirs_exist_ok=True)
-                else:
-                    shutil.copy2(old, destination)
-        shutil.copytree(stage, target, dirs_exist_ok=True)
-        if not (target / "ShortsAI.exe").is_file():
-            raise RuntimeError("No se encontró ShortsAI.exe después de instalar.")
-    except Exception:
-        if target.exists():
-            shutil.rmtree(target, ignore_errors=True)
-        if moved and backup.exists():
-            os.replace(backup, target)
-        raise
+    backup = install_staged_update(target, stage, preserved)
 
     subprocess.Popen([str(target / "ShortsAI.exe")], cwd=str(target), close_fds=True)
     # Mantener únicamente la copia de seguridad más reciente.
