@@ -272,7 +272,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         line1 = [ass_escape(item["word"]) for item in group[:midpoint]]
         line2 = [ass_escape(item["word"]) for item in group[midpoint:]]
         phrase = " ".join(line1) + (r"\N" + " ".join(line2) if line2 else "")
-        phrase = r"{\an5\pos(540," + str(y) + r")}" + phrase
+        phrase = r"{\an5\pos(" + str(x) + "," + str(y) + r")}" + phrase
 
         if animation in ("Sin animación", "Frase completa"):
             start_time = group[0]["start"]
@@ -296,7 +296,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             caption = " ".join(line1_tokens)
             if line2_tokens:
                 caption += r"\N" + " ".join(line2_tokens)
-            caption = r"{\an5\pos(540," + str(y) + r")}" + caption
+            caption = r"{\an5\pos(" + str(x) + "," + str(y) + r")}" + caption
             events.append(f"Dialogue: 0,{ass_time(start_time)},{ass_time(end_time)},Default,,0,0,0,,{caption}")
 
     ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
