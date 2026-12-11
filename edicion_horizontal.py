@@ -101,20 +101,34 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     )
     outputs = "".join(f"[outa{track}]" for track in range(audio_count))
     filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a={audio_count}[outv]{outputs}")
-    cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video), "-filter_complex", ";".join(filtros),
-           "-map", "[outv]"]
-    for track in range(audio_count):
-        cmd += ["-map", f"[outa{track}]"]
-    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)]
-    log(f"Montando vídeo horizontal con {len(intervalos)} segmentos...")
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, encoding="utf-8", errors="replace")
-    for line in p.stdout:
-        if line.strip():
-            log(line.strip())
-    if p.wait():
-        raise RuntimeError("FFmpeg no pudo montar el vídeo horizontal.")
+    # No pasar el grafo completo como argumento de Windows: con muchos cortes
+    # supera el límite de CreateProcess (WinError 206). Se escribe en un archivo temporal.
+    import tempfile
+    graph_path = None
+    try:
+        fd, graph_path = tempfile.mkstemp(prefix="sai_", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as graph_file:
+            graph_file.write(";".join(filtros))
+        cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video),
+               "-filter_complex_script", graph_path, "-map", "[outv]"]
+        for track in range(audio_count):
+            cmd += ["-map", f"[outa{track}]"]
+        cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)]
+        log(f"Montando vídeo horizontal con {len(intervalos)} segmentos y {audio_count} pista(s) de audio...")
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace")
+        for line in p.stdout:
+            if line.strip():
+                log(line.strip())
+        if p.wait():
+            raise RuntimeError("FFmpeg no pudo montar el vídeo horizontal.")
+    finally:
+        if graph_path and os.path.exists(graph_path):
+            try:
+                os.remove(graph_path)
+            except OSError:
+                pass
     return Path(destino)
 
 def recortar_a_duracion(momentos, objetivo_segundos):
