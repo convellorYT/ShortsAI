@@ -1,6 +1,6 @@
 {
   "app": "ShortsAI",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "minimum_updater": "0.1.0",
   "channel": "stable",
   "files": [
