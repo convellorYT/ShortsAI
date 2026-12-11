@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Editor sencillo de estilo de subtítulos para ShortsAI."""
 import json
+import sys
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, colorchooser
