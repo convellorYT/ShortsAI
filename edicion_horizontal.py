@@ -2,7 +2,22 @@
 """Herramientas de edición horizontal para ShortsAI."""
 import re
 import subprocess
+import shutil
+import sys
+import os
 from pathlib import Path
+
+
+def ffmpeg_executable():
+    base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    executable = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    for candidate in (base / "ffmpeg" / executable, base / executable):
+        if candidate.is_file():
+            return str(candidate)
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    raise RuntimeError("No encuentro FFmpeg. Instala FFmpeg o usa la distribución completa de ShortsAI.")
 
 def detectar_silencios(video, duracion, log=print, umbral_db=-38, minimo=1.2):
     cmd = [ffmpeg_executable(), "-hide_banner", "-i", str(video), "-vn", "-af",
