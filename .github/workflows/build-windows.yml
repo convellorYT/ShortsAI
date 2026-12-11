@@ -37,6 +37,9 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install "pyinstaller>=6.11,<7"
 
+      - name: Test horizontal FFmpeg rendering (two audio tracks)
+        run: python tests/test_horizontal_ffmpeg.py
+
       - name: Validate Python syntax
         run: python -m py_compile shortsai_app.py transcribir.py subtitle_editor.py edicion_horizontal.py analisis_multimodal.py windows_updater.py
 
