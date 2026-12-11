@@ -348,8 +348,8 @@ class ShortsAIApp:
     def __init__(self, root):
         self.root = root
         self.root.title("ShortsAI Desktop")
-        self.root.geometry("820x760")
-        self.root.minsize(720, 680)
+        self.root.geometry("980x900")
+        self.root.minsize(820, 820)
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
         self.profile_var = tk.StringVar(value="Automático")
