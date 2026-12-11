@@ -9,6 +9,7 @@ import subprocess
 import threading
 import sys
 import urllib.request
+import webbrowser
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
@@ -469,6 +470,14 @@ class ShortsAIApp:
             self.log("Estilo de subtítulos guardado.")
 
     def check_updates(self):
+        if getattr(sys, "frozen", False):
+            messagebox.showinfo(
+                "Actualizaciones de ShortsAI",
+                "La versión ejecutable se actualiza descargando el paquete más reciente desde GitHub Releases. "
+                "Cierra ShortsAI, descarga el ZIP nuevo y sustituye la carpeta anterior."
+            )
+            webbrowser.open("https://github.com/convellorYT/ShortsAI/releases/latest")
+            return
         updater = APP_DIR / "shortsai_updater.py"
         if not updater.exists():
             try:
