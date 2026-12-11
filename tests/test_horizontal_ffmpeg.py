@@ -1,7 +1,10 @@
 import json
 import subprocess
 import tempfile
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from edicion_horizontal import ffmpeg_executable, ffprobe_executable, renderizar_intervalos
 
