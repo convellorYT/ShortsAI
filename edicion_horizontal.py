@@ -118,11 +118,17 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         log(f"Montando vídeo horizontal con {len(intervalos)} segmentos y {audio_count} pista(s) de audio...")
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding="utf-8", errors="replace")
+        diagnostico = []
         for line in p.stdout:
             if line.strip():
+                diagnostico.append(line.rstrip())
+                if len(diagnostico) > 80:
+                    diagnostico.pop(0)
                 log(line.strip())
-        if p.wait():
-            raise RuntimeError("FFmpeg no pudo montar el vídeo horizontal.")
+        codigo = p.wait()
+        if codigo:
+            detalle = "\\n".join(diagnostico[-35:])
+            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\\n{detalle}")
     finally:
         if graph_path and os.path.exists(graph_path):
             try:
