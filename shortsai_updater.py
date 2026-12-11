@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from urllib.parse import quote
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -65,7 +66,7 @@ def download_update(files):
     stage = Path(tempfile.mkdtemp(prefix="shortsai_update_"))
     try:
         for name in files:
-            payload = http_get(f"{RAW}/{name}")
+            payload = http_get(f"{RAW}/{quote(name, safe='')}")
             if len(payload) > MAX_FILE_BYTES:
                 raise ValueError(f"{name} supera el tamaño máximo permitido.")
             target = stage / name
