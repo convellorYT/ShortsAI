@@ -127,7 +127,30 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
         segments = list(segments_iter)
         return segments, info
 
-    segments, info = run(True)
+    try:
+        segments, info = run(True)
+    except Exception as cuda_transcription_error:
+        # CTranslate2 puede cargar el modelo CUDA correctamente y fallar después,
+        # al codificar los primeros fragmentos, si falta cuBLAS/cuDNN en Windows.
+        # Ese error ocurre al consumir el generador, no al crear WhisperModel,
+        # por lo que el fallback inicial de arriba no es suficiente.
+        cuda_detail = str(cuda_transcription_error)
+        cuda_runtime_missing = any(
+            marker in cuda_detail.lower()
+            for marker in ("cublas", "cudnn", "cuda", "cublas64")
+        )
+        if not cuda_runtime_missing or str(getattr(model, "device", "")).lower() != "cuda":
+            raise
+        log_callback(
+            "CUDA no tiene disponibles sus bibliotecas de ejecución "
+            "(cuBLAS/cuDNN). Se reintentará la transcripción en CPU (int8). "
+            f"Detalle: {cuda_detail}"
+        )
+        del model
+        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        log_callback("Faster-Whisper está utilizando la CPU (int8) como alternativa.")
+        segments, info = run(True)
+
     word_count = sum(len(s.words or []) for s in segments)
 
     # Un solo segmento no implica necesariamente un error: pero cero palabras
