@@ -34,10 +34,17 @@ jobs:
           python -m pip install "pyinstaller>=6.11,<7"
 
       - name: Validate Python syntax
-        run: python -m py_compile shortsai_app.py transcribir.py subtitle_editor.py edicion_horizontal.py analisis_multimodal.py
+        run: python -m py_compile shortsai_app.py transcribir.py subtitle_editor.py edicion_horizontal.py analisis_multimodal.py windows_updater.py
 
       - name: Build application folder
         run: pyinstaller --noconfirm --clean ShortsAI.spec
+
+      - name: Build Windows updater helper
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name ShortsAIUpdater --distpath dist\updater --workpath build\updater windows_updater.py
+          Copy-Item "dist\updater\ShortsAIUpdater.exe" "dist\ShortsAI\ShortsAIUpdater.exe"
+          Copy-Item "version.json" "dist\ShortsAI\version.json"
 
       - name: Bundle FFmpeg tools
         shell: pwsh
@@ -54,22 +61,38 @@ jobs:
             throw "No se pudieron incluir FFmpeg y FFprobe."
           }
 
-      - name: Prepare portable ZIP
+      - name: Prepare portable ZIP and checksum
         shell: pwsh
         run: |
           Compress-Archive -Path "dist\ShortsAI\*" -DestinationPath "dist\ShortsAI-Windows-x64.zip" -CompressionLevel Optimal
+          $hash = (Get-FileHash "dist\ShortsAI-Windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ShortsAI-Windows-x64.zip" | Set-Content "dist\ShortsAI-Windows-x64.zip.sha256" -NoNewline
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ShortsAI-Windows-x64
-          path: dist/ShortsAI-Windows-x64.zip
+          path: |
+            dist/ShortsAI-Windows-x64.zip
+            dist/ShortsAI-Windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
+      - name: Read app version
+        id: app-version
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.json | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/ShortsAI-Windows-x64.zip
+          tag_name: v${{ steps.app-version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            dist/ShortsAI-Windows-x64.zip
+            dist/ShortsAI-Windows-x64.zip.sha256
           generate_release_notes: true
+          make_latest: true
