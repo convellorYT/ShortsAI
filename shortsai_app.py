@@ -144,11 +144,12 @@ def score_window(words, start, end, profile):
 
 def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback, senales=None):
     words = flatten_words(transcript)
-    if len(words) < 3:
+    if len(words) < 3 and not senales:
         raise RuntimeError(
-            "La transcripción no contiene suficientes marcas de tiempo por palabra. "
-            "Comprueba el audio o vuelve a transcribir el vídeo."
+            "No hay suficientes palabras ni señales audiovisuales para seleccionar momentos."
         )
+    if len(words) < 3:
+        log_callback("Hay poca voz reconocida: se priorizarán las señales de imagen y audio.")
     if duration_mode == "15–30 s":
         min_len, max_len, preferred = 15.0, 30.0, 24.0
     elif duration_mode == "30–60 s":
@@ -175,6 +176,10 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
     for index, start in enumerate(starts, 1):
         end = min(video_duration, start + window_len)
         candidate = score_window(words, start, end, profile)
+        if candidate is None and senales:
+            candidate = {"start": round(start, 3), "end": round(end, 3),
+                         "duration": round(end - start, 3), "score": 0.0,
+                         "text": "", "word_count": 0}
         if candidate:
             # Leve preferencia por duración cercana a la duración objetivo.
             candidate["score"] = round(candidate["score"] - abs((end-start)-preferred) * 0.08, 3)
