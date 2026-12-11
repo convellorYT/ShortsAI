@@ -93,6 +93,64 @@ def _nvenc_disponible(ffmpeg):
         return False
 
 
+def _nvenc_video_args(fps):
+    """Parámetros equivalentes a la configuración NVENC de OBS del usuario."""
+    return [
+        "-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "18",
+        "-preset", "p5", "-tune", "hq", "-multipass", "fullres",
+        "-profile:v", "high", "-spatial-aq", "1", "-rc-lookahead", "0",
+        "-bf", "2", "-g", str(max(1, round(float(fps) * 2))),
+        "-pix_fmt", "yuv420p"
+    ]
+
+
+def exportar_srt(words, destino):
+    """Exporta palabras transcritas como frases legibles en un fichero SRT."""
+    groups, current = [], []
+    for word in sorted(words, key=lambda item: float(item.get("start", 0))):
+        if not word.get("word") or float(word.get("end", 0)) <= float(word.get("start", 0)):
+            continue
+        current.append(word)
+        if len(current) >= 8 or str(word["word"]).rstrip().endswith((".", "!", "?", "…")):
+            groups.append(current)
+            current = []
+    if current:
+        groups.append(current)
+
+    def stamp(seconds):
+        millis = max(0, round(float(seconds) * 1000))
+        hours, remainder = divmod(millis, 3_600_000)
+        minutes, remainder = divmod(remainder, 60_000)
+        secs, millis = divmod(remainder, 1000)
+        return f"{hours:02}:{minutes:02}:{secs:02},{millis:03}"
+
+    entries = []
+    for index, group in enumerate(groups, 1):
+        entries.extend((
+            str(index),
+            f"{stamp(group[0]['start'])} --> {stamp(group[-1]['end'])}",
+            " ".join(str(item["word"]).strip() for item in group),
+            ""
+        ))
+    Path(destino).write_text("\n".join(entries), encoding="utf-8-sig", newline="\n")
+    return Path(destino)
+
+
+def mux_subtitulo_ass(video, ass_path, destino, log=print):
+    """Añade ASS como pista desactivable, sin recodificar vídeo ni audio."""
+    ffmpeg = ffmpeg_executable()
+    cmd = [ffmpeg, "-y", "-hide_banner", "-i", str(video), "-i", str(ass_path),
+           "-map", "0:v:0", "-map", "0:a?", "-map", "1:s:0",
+           "-c:v", "copy", "-c:a", "copy", "-c:s", "ass",
+           "-metadata:s:s:0", "language=spa", "-metadata:s:s:0", "title=Español",
+           str(destino)]
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        raise RuntimeError("No se pudo añadir la pista ASS seleccionable: " + (result.stderr or "")[-1600:])
+    log("Subtítulos ASS añadidos como pista seleccionable (se pueden activar/desactivar al reproducir).")
+    return Path(destino)
+
+
 def renderizar_intervalos(video, intervalos, destino, log=print):
     """Selecciona los mismos rangos temporales en vídeo y en todas las pistas de audio.
 
@@ -124,7 +182,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
     if not video_stream:
         raise RuntimeError("El archivo no contiene una pista de vídeo.")
-    audio_streams = [s for s in streams if s.get("codec_type") == "audio"][:2]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
 
     try:
         fps = float(Fraction(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate") or "60/1"))
@@ -212,11 +270,8 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     ffmpeg = ffmpeg_executable()
     usar_nvenc = _nvenc_disponible(ffmpeg)
     if usar_nvenc:
-        video_args = [
-            "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
-            "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
-        ]
-        log("Codificación de vídeo: NVIDIA NVENC.")
+        video_args = _nvenc_video_args(fps)
+        log("Codificación NVIDIA NVENC: QP constante 18, P5, HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, 2 B-frames y GOP de 2 s.")
     else:
         video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
         log("NVENC no está disponible; se usará x264 ultrafast.")

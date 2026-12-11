@@ -41,7 +41,7 @@ jobs:
         run: python tests/test_horizontal_ffmpeg.py
 
       - name: Validate Python syntax
-        run: python -m py_compile shortsai_app.py transcribir.py subtitle_editor.py edicion_horizontal.py analisis_multimodal.py windows_updater.py
+        run: python -m py_compile shortsai_app.py analisis_multimodal.py transcribir.py seleccionar_clips.py seleccionar_minecraft.py renderizar_clips.py subtitular_clips.py subtitle_editor.py shortsai_updater.py edicion_horizontal.py windows_updater.py tests/test_horizontal_ffmpeg.py
 
       - name: Build application folder
         run: pyinstaller --noconfirm --clean ShortsAI.spec
@@ -98,7 +98,7 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app-version.outputs.version }}

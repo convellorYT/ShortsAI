@@ -24,7 +24,7 @@ from tkinter import ttk, filedialog, messagebox
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
 from subtitle_editor import open_editor, load_settings
-from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo
+from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo, mux_subtitulo_ass, exportar_srt
 
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Los resultados de la versión portable se guardan en una ruta corta y escribible.
@@ -363,6 +363,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
 
 
+def finalizar_video_horizontal(base_video, output_video, words, style, include_track, export_srt, ass_path, log):
+    """Finaliza un montaje horizontal con subtítulos opcionales seleccionables."""
+    words = flatten_words(words)
+    if words:
+        if include_track:
+            make_ass(words, ass_path, vertical_layout=False, style=style)
+            mux_subtitulo_ass(base_video, ass_path, output_video, log)
+        if export_srt:
+            exportar_srt(words, output_video.with_suffix(".srt"))
+            log(f"Subtítulos SRT exportados: {output_video.with_suffix('.srt')}")
+        if include_track:
+            try:
+                Path(base_video).unlink()
+            except OSError:
+                pass
+        return output_video
+    if Path(base_video) != Path(output_video):
+        os.replace(base_video, output_video)
+    if export_srt:
+        log("No hay palabras reconocidas; no se ha creado el SRT.")
+    return output_video
+
+
 def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None):
     start, end = candidate["start"], candidate["end"]
     duration = end - start
@@ -418,6 +441,7 @@ class ShortsAIApp:
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
+        self.horizontal_srt_var = tk.BooleanVar(value=False)
         self.subtitle_style = load_settings()
         self.duration_var = tk.StringVar(value="20–45 s")
         self.count_var = tk.StringVar(value="5")
@@ -548,8 +572,10 @@ class ShortsAIApp:
 
         horizontal_subs = ttk.LabelFrame(horizontal, text="Subtítulos", padding=10)
         horizontal_subs.pack(fill="x")
-        ttk.Checkbutton(horizontal_subs, text="Añadir subtítulos al vídeo horizontal", variable=self.subtitle_var).pack(side="left")
-        ttk.Button(horizontal_subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(side="right")
+        ttk.Checkbutton(horizontal_subs, text="Incluir pista de subtítulos seleccionable (ASS)", variable=self.subtitle_var).pack(anchor="w")
+        ttk.Checkbutton(horizontal_subs, text="Exportar también una copia SRT", variable=self.horizontal_srt_var).pack(anchor="w", pady=(4, 0))
+        ttk.Button(horizontal_subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(anchor="e")
+        ttk.Label(horizontal_subs, text="La pista ASS se puede activar/desactivar durante la reproducción. Se conserva el estilo; el aspecto final depende del reproductor y sus fuentes.", wraplength=800).pack(anchor="w", pady=(5, 0))
 
         ttk.Label(main, text="El vídeo original se procesa completo. Los resultados se guardan en la carpeta resultados de ShortsAI.", wraplength=850).pack(anchor="w", pady=(10, 4))
         self.generate_button = ttk.Button(main, text="GENERAR SHORTS VERTICALES", command=self.start)
@@ -735,6 +761,7 @@ class ShortsAIApp:
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
             "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
             "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
+            "horizontal_srt": self.horizontal_srt_var.get(),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
@@ -763,21 +790,17 @@ class ShortsAIApp:
             if mode == "Limpiar silencios del directo":
                 silencios = detectar_silencios(video, duration, self.log, float(settings["silence_db"]), float(settings["silence_min"]))
                 tramos = intervalos_conservados(duration, silencios, float(settings["silence_padding"]))
-                output = workdir / f"{video.stem}_sin_silencios.mp4"
+                output = workdir / f"{video.stem}_sin_silencios.mkv"
+                base_output = output.with_name(output.stem + "_base.mkv") if settings["subtitles"] else output
                 self.progress_total = sum(max(0.0, float(end) - float(start)) for start, end in tramos)
                 self.progress_started = time.monotonic()
                 self.events.put(("progress", (0.0, 0.0)))
-                renderizar_intervalos(video, tramos, output, self.log)
-                if settings["subtitles"]:
+                renderizar_intervalos(video, tramos, base_output, self.log)
+                if settings["subtitles"] or settings["horizontal_srt"]:
                     self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
-                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
+                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
-                    if words:
-                        ass_path = workdir / "subtitulos_horizontal.ass"
-                        make_ass(words, ass_path, vertical_layout=False, style=settings["subtitle_style"])
-                        escaped = str(ass_path.resolve()).replace(chr(92), "/").replace(":", chr(92) + ":")
-                        subtitled = workdir / f"{video.stem}_sin_silencios_subtitulado.mp4"
-                        run_command([ffmpeg_path(), "-y", "-i", str(output), "-vf", "subtitles=filename='" + escaped + "'", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "copy", "-movflags", "+faststart", str(subtitled)], self.log)
+                    finalizar_video_horizontal(base_output, output, final_transcript, settings["subtitle_style"], settings["subtitles"], settings["horizontal_srt"], workdir / "subtitulos_horizontal.ass", self.log)
                 self.log("Proceso finalizado correctamente.")
                 self.log(f"Carpeta de resultados: {workdir}")
                 self.events.put(("done", str(workdir)))
@@ -799,21 +822,17 @@ class ShortsAIApp:
                     if not candidates:
                         raise RuntimeError("No has seleccionado ningún momento.")
                 (workdir / "momentos_seleccionados.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
-                output = workdir / f"{video.stem}_mejores_momentos_horizontal.mp4"
+                output = workdir / f"{video.stem}_mejores_momentos_horizontal.mkv"
+                base_output = output.with_name(output.stem + "_base.mkv") if settings["subtitles"] else output
                 selected_intervals = [(float(x["start"]), float(x["end"])) for x in candidates]
                 self.progress_total = sum(max(0.0, end - start) for start, end in selected_intervals)
                 self.progress_started = time.monotonic()
                 self.events.put(("progress", (0.0, 0.0)))
-                renderizar_intervalos(video, selected_intervals, output, self.log)
-                if settings["subtitles"]:
-                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
+                renderizar_intervalos(video, selected_intervals, base_output, self.log)
+                if settings["subtitles"] or settings["horizontal_srt"]:
+                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
-                    if words:
-                        ass_path = workdir / "subtitulos_compilacion.ass"
-                        make_ass(words, ass_path, vertical_layout=False, style=settings["subtitle_style"])
-                        escaped = str(ass_path.resolve()).replace(chr(92), "/").replace(":", chr(92) + ":")
-                        subtitled = workdir / f"{video.stem}_mejores_momentos_subtitulado.mp4"
-                        run_command([ffmpeg_path(), "-y", "-i", str(output), "-vf", "subtitles=filename='" + escaped + "'", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "copy", "-movflags", "+faststart", str(subtitled)], self.log)
+                    finalizar_video_horizontal(base_output, output, final_transcript, settings["subtitle_style"], settings["subtitles"], settings["horizontal_srt"], workdir / "subtitulos_compilacion.ass", self.log)
                 self.events.put(("done", str(workdir)))
                 return
 
