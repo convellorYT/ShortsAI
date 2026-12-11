@@ -595,7 +595,6 @@ class ShortsAIApp:
                         start = int(item["start"]); end = int(item["end"])
                         stamp = lambda n: f"{n//3600:02}:{(n%3600)//60:02}:{n%60:02}"
                         listing.insert("end", f"{stamp(start)} - {stamp(end)} | Puntuación {item.get(chr(115)+chr(99)+chr(111)+chr(114)+chr(101), 0):.1f} | {item.get(chr(116)+chr(101)+chr(120)+chr(116), chr(39)+chr(39))[:100]}")
-                    listing.selection_set(0, "end")
                     buttons = ttk.Frame(dialog); buttons.pack(fill="x", padx=12, pady=10)
                     def accept_review():
                         selection["items"] = [candidates[i] for i in listing.curselection()]
