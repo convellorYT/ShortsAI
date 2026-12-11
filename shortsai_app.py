@@ -491,10 +491,12 @@ class ShortsAIApp:
         self.progress.start(12)
         self.status_var.set("Preparando análisis...")
         settings = {
+            "mode": self.mode_var.get(), "horizontal_choice": self.horizontal_choice_var.get(),
+            "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
+            "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
             "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
-            "count": self.count_var.get(),
-            "subtitle_style": dict(self.subtitle_style),
+            "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
