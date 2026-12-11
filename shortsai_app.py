@@ -244,10 +244,11 @@ def make_ass(words, ass_path, vertical_layout=True, style=None):
     if current:
         groups.append(current)
 
+    play_x, play_y = (1080, 1920) if vertical_layout else (1920, 1080)
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {play_x}
+PlayResY: {play_y}
 WrapStyle: 2
 ScaledBorderAndShadow: yes
 
@@ -260,8 +261,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events = []
     animation = style.get("animation", "Palabra por palabra")
-    positions = {"Superior": 300, "Centro": 960, "Centro inferior": 1510, "Inferior": 1740}
-    y = positions.get(style.get("position", "Centro inferior"), 1510)
+    positions = ({"Superior": 300, "Centro": 960, "Centro inferior": 1510, "Inferior": 1740} if vertical_layout else {"Superior": 140, "Centro": 540, "Centro inferior": 820, "Inferior": 970})
+    y = positions.get(style.get("position", "Centro inferior"), 1510 if vertical_layout else 820)
+    x = 540 if vertical_layout else 960
     text_color = ass_color(style.get("text_color", "#FFFFFF"))
     highlight_color = ass_color(style.get("highlight_color", "#FFFF00"))
 
