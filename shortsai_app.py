@@ -15,6 +15,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from transcribir import transcribir_video
+from analisis_multimodal import analizar_senales, puntuacion_ventana
 from subtitle_editor import open_editor, load_settings
 
 APP_DIR = Path(__file__).resolve().parent
@@ -141,7 +142,7 @@ def score_window(words, start, end, profile):
             "text": text, "word_count": count}
 
 
-def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback):
+def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback, senales=None):
     words = flatten_words(transcript)
     if len(words) < 3:
         raise RuntimeError(
@@ -177,6 +178,15 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
         if candidate:
             # Leve preferencia por duración cercana a la duración objetivo.
             candidate["score"] = round(candidate["score"] - abs((end-start)-preferred) * 0.08, 3)
+            visual_score, audio_score = puntuacion_ventana(senales, start, end, profile)
+            if profile == "Gameplay":
+                candidate["score"] += visual_score * 5.0 + audio_score * 3.0
+            elif profile == "Vlog":
+                candidate["score"] += visual_score * 3.0 + audio_score * 5.0
+            else:
+                candidate["score"] += visual_score * 4.0 + audio_score * 4.0
+            candidate["visual_activity"] = round(visual_score, 3)
+            candidate["audio_activity"] = round(audio_score, 3)
             candidates.append(candidate)
         if index % 100 == 0:
             log_callback(f"Ventanas analizadas: {index}/{len(starts)}")
@@ -476,7 +486,8 @@ class ShortsAIApp:
                     "y gameplay a la derecha. Para un vlog u otro vídeo, selecciona 'Sin webcam'."
                 )
             transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es")
-            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], settings["count"], self.log)
+            senales = analizar_senales(video, duration, workdir, self.log)
+            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], settings["count"], self.log, senales)
             (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
