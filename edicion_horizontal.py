@@ -94,23 +94,27 @@ def _nvenc_disponible(ffmpeg):
 
 
 def renderizar_intervalos(video, intervalos, destino, log=print):
+    """Renderiza intervalos en bloques pequeños y concatena los resultados.
+
+    Evita expresiones select/aselect gigantes y grafos con cientos de ramas,
+    que pueden agotar memoria o superar los límites del parser de FFmpeg.
+    """
     if not intervalos:
         raise ValueError("No hay momentos seleccionados.")
     import json
+    import tempfile
+
     probe = subprocess.run(
         [ffprobe_executable(), "-v", "error", "-select_streams", "a",
          "-show_entries", "stream=index", "-of", "json", str(video)],
         capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     try:
-        audio_count = len(json.loads(probe.stdout).get("streams", [])) if probe.returncode == 0 else 1
+        audio_count = len(json.loads(probe.stdout).get("streams", [])) if probe.returncode == 0 else 0
     except (ValueError, json.JSONDecodeError):
-        audio_count = 1
-    audio_count = 2 if audio_count >= 2 else 1
+        audio_count = 0
+    audio_count = min(audio_count, 2)
 
-    # Selección por timestamps en una sola pasada. La implementación anterior
-    # creaba trim/atrim por cada intervalo (cientos de ramas que decodificaban
-    # repetidamente el mismo vídeo). select/aselect leen cada stream una vez.
     intervalos = sorted(
         (max(0.0, float(a)), max(0.0, float(b)))
         for a, b in intervalos if float(b) > float(a)
@@ -118,85 +122,104 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     if not intervalos:
         raise ValueError("Los intervalos de montaje no son válidos.")
 
-    rangos = "+".join(
-        f"between(t,{a:.6f},{b:.6f})" for a, b in intervalos
-    )
-    filtros = [
-        f"[0:v:0]select='{rangos}',setpts=N/(FRAME_RATE*TB)[outv]"
-    ]
-    for track in range(audio_count):
-        filtros.append(
-            f"[0:a:{track}]aselect='{rangos}',asetpts=N/SR/TB[outa{track}]"
+    ffmpeg = ffmpeg_executable()
+    usar_nvenc = _nvenc_disponible(ffmpeg)
+    if usar_nvenc:
+        video_args = [
+            "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
+            "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
+        ]
+        log("Codificación de vídeo: NVIDIA NVENC (RTX, preset p1 - máxima rapidez).")
+    else:
+        video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+        log("NVENC no está disponible en este equipo/FFmpeg; se usará x264 ultrafast como alternativa.")
+
+    def ejecutar(cmd):
+        p = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace"
         )
+        diagnostico = []
+        for line in p.stdout:
+            if line.strip():
+                diagnostico.append(line.rstrip())
+                if len(diagnostico) > 80:
+                    diagnostico.pop(0)
+                log(line.strip())
+        return p.wait(), diagnostico
 
-    import tempfile
-    graph_path = None
-    try:
-        fd, graph_path = tempfile.mkstemp(prefix="sai_", suffix=".txt")
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as graph_file:
-            graph_file.write(";".join(filtros))
+    chunk_size = 24
+    chunks = [intervalos[i:i + chunk_size] for i in range(0, len(intervalos), chunk_size)]
+    log(
+        f"Montaje horizontal optimizado: {len(intervalos)} segmentos en "
+        f"{len(chunks)} bloques de hasta {chunk_size}; {audio_count} pista(s) de audio."
+    )
 
-        ffmpeg = ffmpeg_executable()
-        base_cmd = [
-            ffmpeg, "-y", "-hide_banner", "-i", str(video),
-            "-/filter_complex", graph_path, "-map", "[outv]"
+    with tempfile.TemporaryDirectory(prefix="shortsai_horizontal_") as temp_dir:
+        temp_path = Path(temp_dir)
+        rendered = []
+        for chunk_index, chunk in enumerate(chunks, start=1):
+            rangos = "+".join(
+                f"between(t,{start:.6f},{end:.6f})" for start, end in chunk
+            )
+            filters = [f"[0:v:0]select='{rangos}',setpts=N/(FRAME_RATE*TB)[outv]"]
+            for track in range(audio_count):
+                filters.append(
+                    f"[0:a:{track}]aselect='{rangos}',asetpts=N/SR/TB[outa{track}]"
+                )
+
+            graph_path = temp_path / f"bloque_{chunk_index:03d}.txt"
+            graph_path.write_text(";".join(filters), encoding="utf-8", newline="\n")
+            part_path = temp_path / f"bloque_{chunk_index:03d}.mkv"
+            cmd = [
+                ffmpeg, "-y", "-hide_banner", "-i", str(video),
+                "-/filter_complex", str(graph_path), "-map", "[outv]"
+            ]
+            for track in range(audio_count):
+                cmd += ["-map", f"[outa{track}]"]
+            cmd += video_args
+            if audio_count:
+                cmd += ["-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-avoid_negative_ts", "make_zero", str(part_path)]
+
+            log(f"Procesando bloque {chunk_index}/{len(chunks)} ({len(chunk)} segmentos)...")
+            code, diagnostics = ejecutar(cmd)
+            if code and usar_nvenc:
+                log("NVENC ha fallado en un bloque. Reintentando ese bloque con x264 ultrafast...")
+                if part_path.exists():
+                    part_path.unlink()
+                fallback = [
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"
+                ]
+                cmd = cmd[:cmd.index("-c:v")] + fallback + cmd[cmd.index("-c:a"):]
+                code, diagnostics = ejecutar(cmd)
+            if code:
+                detail = "\\n".join(diagnostics[-30:])
+                raise RuntimeError(
+                    f"FFmpeg no pudo procesar el bloque {chunk_index} (código {code}).\\n{detail}"
+                )
+            if not part_path.is_file() or part_path.stat().st_size == 0:
+                raise RuntimeError(f"FFmpeg no generó el bloque {chunk_index}.")
+            rendered.append(part_path)
+
+        concat_file = temp_path / "lista_concat.txt"
+        concat_file.write_text(
+            "".join(f"file '{p.name}'\\n" for p in rendered),
+            encoding="utf-8", newline="\n"
+        )
+        final_cmd = [
+            ffmpeg, "-y", "-hide_banner", "-f", "concat", "-safe", "0",
+            "-i", str(concat_file), "-map", "0:v:0"
         ]
         for track in range(audio_count):
-            base_cmd += ["-map", f"[outa{track}]"]
+            final_cmd += ["-map", f"0:a:{track}"]
+        final_cmd += ["-c", "copy", "-movflags", "+faststart", str(destino)]
+        log("Uniendo los bloques sin volver a codificar...")
+        code, diagnostics = ejecutar(final_cmd)
+        if code:
+            detail = "\\n".join(diagnostics[-30:])
+            raise RuntimeError(f"FFmpeg no pudo unir los bloques (código {code}).\\n{detail}")
 
-        # NVENC codifica en la RTX (p1 = preset más rápido). La prueba real evita
-        # confiar solo en que el binario enumere el encoder sin tener driver/GPU.
-        usar_nvenc = _nvenc_disponible(ffmpeg)
-        if usar_nvenc:
-            video_args = [
-                "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq",
-                "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"
-            ]
-            log("Codificación de vídeo: NVIDIA NVENC (RTX, preset p1 - máxima rapidez).")
-        else:
-            video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
-            log("NVENC no está disponible en este equipo/FFmpeg; se usará x264 ultrafast como alternativa.")
-
-        def ejecutar(args):
-            cmd = base_cmd + args + [
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)
-            ]
-            p = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace"
-            )
-            diagnostico = []
-            for line in p.stdout:
-                if line.strip():
-                    diagnostico.append(line.rstrip())
-                    if len(diagnostico) > 80:
-                        diagnostico.pop(0)
-                    log(line.strip())
-            return p.wait(), diagnostico
-
-        log(f"Montando vídeo horizontal con {len(intervalos)} segmentos y {audio_count} pista(s) de audio...")
-        codigo, diagnostico = ejecutar(video_args)
-        if codigo and usar_nvenc:
-            # Algunos drivers admiten la prueba pero rechazan el vídeo real. Reintentar
-            # en CPU para no perder el trabajo ni dejar un MP4 incompleto.
-            log("NVENC ha fallado durante el montaje. Reintentando con x264 ultrafast...")
-            try:
-                if os.path.exists(destino):
-                    os.remove(destino)
-            except OSError:
-                pass
-            codigo, diagnostico = ejecutar([
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"
-            ])
-        if codigo:
-            detalle = "\\n".join(diagnostico[-35:])
-            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\\n{detalle}")
-    finally:
-        if graph_path and os.path.exists(graph_path):
-            try:
-                os.remove(graph_path)
-            except OSError:
-                pass
     return Path(destino)
 
 def recortar_a_duracion(momentos, objetivo_segundos):
