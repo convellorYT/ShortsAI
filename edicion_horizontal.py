@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 def detectar_silencios(video, duracion, log=print, umbral_db=-38, minimo=1.2):
-    cmd = ["ffmpeg", "-hide_banner", "-i", str(video), "-vn", "-af",
+    cmd = [ffmpeg_executable(), "-hide_banner", "-i", str(video), "-vn", "-af",
            f"silencedetect=noise={float(umbral_db):.1f}dB:d={float(minimo):.2f}", "-f", "null", "-"]
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode not in (0, 1):
@@ -52,7 +52,7 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
         filtros.append(f"[0:a:0]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{i}]")
     entradas = "".join(f"[v{i}][a{i}]" for i in range(len(intervalos)))
     filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a=1[outv][outa]")
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-i", str(video), "-filter_complex", ";".join(filtros),
+    cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video), "-filter_complex", ";".join(filtros),
            "-map", "[outv]", "-map", "[outa]", "-c:v", "libx264", "-preset", "medium",
            "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", str(destino)]
