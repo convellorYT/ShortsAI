@@ -441,6 +441,7 @@ class ShortsAIApp:
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
         self.horizontal_srt_var = tk.BooleanVar(value=False)
+        self.horizontal_fast_var = tk.BooleanVar(value=False)
         self.subtitle_style = load_settings()
         self.duration_var = tk.StringVar(value="20–45 s")
         self.count_var = tk.StringVar(value="5")
@@ -556,6 +557,7 @@ class ShortsAIApp:
         ttk.Label(hrow, text="Duración objetivo:").pack(side="left")
         ttk.Combobox(hrow, textvariable=self.target_minutes_var, state="readonly", values=("5", "10", "15", "20", "30", "45", "60"), width=6).pack(side="left", padx=6)
         ttk.Label(h_options, text="La duración objetivo se aplica al montaje de mejores momentos; puede variar según los fragmentos disponibles.", wraplength=800).pack(anchor="w", pady=(2, 0))
+        ttk.Checkbutton(h_options, text="Render rápido: NVENC P4 sin multipaso (puede generar archivos mayores)", variable=self.horizontal_fast_var).pack(anchor="w", pady=(4, 0))
 
         silence = ttk.LabelFrame(horizontal, text="Detección de silencios", padding=10)
         silence.pack(fill="x", pady=(0, 8))
@@ -761,6 +763,7 @@ class ShortsAIApp:
             "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
             "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
             "horizontal_srt": self.horizontal_srt_var.get(),
+            "horizontal_fast": self.horizontal_fast_var.get(),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
@@ -794,7 +797,7 @@ class ShortsAIApp:
                 self.progress_total = sum(max(0.0, float(end) - float(start)) for start, end in tramos)
                 self.progress_started = time.monotonic()
                 self.events.put(("progress", (0.0, 0.0)))
-                renderizar_intervalos(video, tramos, base_output, self.log)
+                renderizar_intervalos(video, tramos, base_output, self.log, fast_mode=settings.get("horizontal_fast", False))
                 if settings["subtitles"] or settings["horizontal_srt"]:
                     self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
                     final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
@@ -827,7 +830,7 @@ class ShortsAIApp:
                 self.progress_total = sum(max(0.0, end - start) for start, end in selected_intervals)
                 self.progress_started = time.monotonic()
                 self.events.put(("progress", (0.0, 0.0)))
-                renderizar_intervalos(video, selected_intervals, base_output, self.log)
+                renderizar_intervalos(video, selected_intervals, base_output, self.log, fast_mode=settings.get("horizontal_fast", False))
                 if settings["subtitles"] or settings["horizontal_srt"]:
                     final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)

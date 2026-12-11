@@ -29,6 +29,11 @@ def main():
         assert nvenc[pos + 1] == expected[1], f"Configuración NVENC incorrecta: {expected}"
     cuda_nvenc = _nvenc_video_args(25.0, hardware_frames=True)
     assert "-pix_fmt" not in cuda_nvenc, "La ruta CUDA no debe provocar una descarga/conversión a CPU"
+    fast_nvenc = _nvenc_video_args(25.0, fast_mode=True)
+    for expected in (("-rc", "constqp"), ("-qp", "18"), ("-preset", "p4"),
+                     ("-tune", "hq"), ("-multipass", "disabled")):
+        pos = fast_nvenc.index(expected[0])
+        assert fast_nvenc[pos + 1] == expected[1], f"Configuración NVENC rápida incorrecta: {expected}"
 
     with tempfile.TemporaryDirectory(prefix="sai_ffmpeg_test_") as folder:
         root = Path(folder)

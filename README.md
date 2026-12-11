@@ -14,6 +14,7 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Los montajes horizontales se guardan en MP4 para facilitar la importación en Premiere. Se mantienen todas las pistas de audio sincronizadas y no se vuelve a codificar el vídeo al añadir archivos de subtítulos.
 - Los subtítulos ASS conservan su estilo en un archivo lateral para reproductores compatibles. El SRT se puede exportar opcionalmente para importarlo como pista de captions en Premiere; el SRT no conserva los estilos ASS.
 - La edición horizontal prioriza decodificación NVDEC y codificación NVENC en la GPU. NVENC usa QP constante 18, P5, ajuste HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, dos B-frames y GOP de dos segundos. Si NVDEC no funciona con el archivo, reintenta con decodificación por CPU y NVENC; si falla NVENC, usa x264.
+- La opción **Render rápido** mantiene QP 18 y usa NVENC P4 sin multipaso. Puede reducir el tiempo de codificación a cambio de archivos más grandes; el perfil P5 sigue siendo el predeterminado.
 - Análisis audiovisual multimodal ligero: actividad/movimiento visual entre fotogramas y energía/picos de audio, combinado con la transcripción para puntuar ventanas.
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
@@ -47,7 +48,7 @@ ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-W
 
 **Limitación importante:** esta versión no reconoce semánticamente objetos o acciones concretas. No puede afirmar que un cambio visual sea un choque, una explosión, una eliminación o una expresión facial, ni clasificar si una voz expresa alegría o enfado. Detecta actividad y cambios audiovisuales que ayudan a priorizar momentos; la interpretación semántica avanzada requiere un modelo de visión/audio adicional. La selección por transcripción sigue aportando contexto lingüístico.
 
-## Modos de edición horizontal (0.6.22)
+## Modos de edición horizontal (0.6.23)
 
 - **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.

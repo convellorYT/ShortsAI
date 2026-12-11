@@ -93,11 +93,12 @@ def _nvenc_disponible(ffmpeg):
         return False
 
 
-def _nvenc_video_args(fps, hardware_frames=False):
+def _nvenc_video_args(fps, hardware_frames=False, fast_mode=False):
     """Parámetros equivalentes a la configuración NVENC de OBS del usuario."""
     args = [
         "-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "18",
-        "-preset", "p5", "-tune", "hq", "-multipass", "fullres",
+        "-preset", "p4" if fast_mode else "p5", "-tune", "hq",
+        "-multipass", "disabled" if fast_mode else "fullres",
         "-profile:v", "high", "-spatial-aq", "1", "-rc-lookahead", "0",
         "-bf", "2", "-g", str(max(1, round(float(fps) * 2)))
     ]
@@ -140,7 +141,7 @@ def exportar_srt(words, destino):
     return Path(destino)
 
 
-def renderizar_intervalos(video, intervalos, destino, log=print):
+def renderizar_intervalos(video, intervalos, destino, log=print, fast_mode=False):
     """Selecciona los mismos rangos temporales en vídeo y en todas las pistas de audio.
 
     A diferencia del concat demuxer, los filtros select/aselect trabajan sobre
@@ -259,10 +260,13 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
     ffmpeg = ffmpeg_executable()
     usar_nvenc = _nvenc_disponible(ffmpeg)
     if usar_nvenc:
-        log("Codificación NVIDIA NVENC: QP constante 18, P5, HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, 2 B-frames y GOP de 2 s.")
+        if fast_mode:
+            log("Perfil NVENC rápido: QP constante 18, P4, HQ y sin multipaso; puede generar archivos mayores que el perfil P5 de calidad.")
+        else:
+            log("Codificación NVIDIA NVENC: QP constante 18, P5, HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, 2 B-frames y GOP de 2 s.")
         attempts = [
-            ("NVDEC + NVENC", True, _nvenc_video_args(fps, hardware_frames=True)),
-            ("decodificación CPU + NVENC", False, _nvenc_video_args(fps)),
+            ("NVDEC + NVENC", True, _nvenc_video_args(fps, hardware_frames=True, fast_mode=fast_mode)),
+            ("decodificación CPU + NVENC", False, _nvenc_video_args(fps, fast_mode=fast_mode)),
             ("decodificación CPU + x264", False,
              ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]),
         ]
