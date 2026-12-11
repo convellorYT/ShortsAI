@@ -7,12 +7,14 @@ import queue
 import shutil
 import subprocess
 import threading
+import sys
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from transcribir import transcribir_video
+from subtitle_editor import open_editor, load_settings
 
 APP_DIR = Path(__file__).resolve().parent
 FPS = 60
@@ -205,7 +207,16 @@ def ass_escape(text):
     return str(text).replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
 
 
-def make_ass(words, ass_path, vertical_layout=True):
+def ass_color(hex_color):
+    value = str(hex_color).lstrip("#")
+    if len(value) != 6:
+        return "&H00FFFFFF&"
+    red, green, blue = value[0:2], value[2:4], value[4:6]
+    return f"&H00{blue}{green}{red}&".upper()
+
+
+def make_ass(words, ass_path, vertical_layout=True, style=None):
+    style = {**load_settings(), **(style or {})}
     # Grupos cortos de hasta 8 palabras; cada evento resalta la palabra activa.
     groups, current = [], []
     for word in words:
@@ -225,7 +236,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,68,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,2,5,55,55,0,1
+Style: Default,{style.get("font", "Arial")},{int(style.get("size", 68))},{ass_color(style.get("text_color", "#FFFFFF"))},{ass_color(style.get("highlight_color", "#FFFF00"))},{ass_color(style.get("outline_color", "#000000"))},&H80000000,{-1 if style.get("bold", True) else 0},0,0,0,100,100,0,0,{3 if style.get("background") == "Caja translúcida" else 1},{int(style.get("outline", 5))},{int(style.get("shadow", 2))},5,55,55,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -254,7 +265,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
 
 
-def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback):
+def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None):
     start, end = candidate["start"], candidate["end"]
     duration = end - start
     ffmpeg = ffmpeg_path()
@@ -281,7 +292,7 @@ def render_video(video, candidate, number, output_path, layout, subtitles, trans
         if words:
             adjusted = [{**w, "start": max(w["start"], start)-start, "end": min(w["end"], end)-start} for w in words]
             ass_path = output_path.with_suffix(".ass")
-            make_ass(adjusted, ass_path)
+            make_ass(adjusted, ass_path, style=subtitle_style)
             escaped = str(ass_path.resolve()).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
             if layout in ("Webcam arriba", "Webcam abajo"):
                 # El filtro de subtítulos se aplica después del montaje vertical.
@@ -309,6 +320,7 @@ class ShortsAIApp:
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
+        self.subtitle_style = load_settings()
         self.duration_var = tk.StringVar(value="20–45 s")
         self.count_var = tk.StringVar(value="5")
         self.status_var = tk.StringVar(value="Selecciona un vídeo para empezar.")
@@ -347,7 +359,8 @@ class ShortsAIApp:
         options.pack(fill="x", pady=(12, 0))
         subs = ttk.LabelFrame(options, text="4. Subtítulos", padding=10)
         subs.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        ttk.Checkbutton(subs, text="Subtítulos animados palabra por palabra", variable=self.subtitle_var).pack(anchor="w")
+        ttk.Checkbutton(subs, text="Activar subtítulos", variable=self.subtitle_var).pack(anchor="w")
+        ttk.Button(subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(anchor="w", pady=(6, 0))
         ttk.Label(subs, text="Desactívalos si quieres clips limpios.").pack(anchor="w", pady=(4, 0))
         durations = ttk.LabelFrame(options, text="5. Duración de cada Short", padding=10)
         durations.pack(side="left", fill="both", expand=True, padx=(6, 0))
@@ -371,6 +384,27 @@ class ShortsAIApp:
         bottom = ttk.Frame(main); bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
         ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
+        ttk.Button(bottom, text="Buscar actualizaciones", command=self.check_updates).pack(side="right", padx=(0, 8))
+
+    def edit_subtitles(self):
+        updated = open_editor(self.root, self.subtitle_style)
+        if updated:
+            self.subtitle_style = updated
+            self.log("Estilo de subtítulos guardado.")
+
+    def check_updates(self):
+        updater = APP_DIR / "shortsai_updater.py"
+        if not updater.exists():
+            messagebox.showerror("Actualizador", "No encuentro shortsai_updater.py.")
+            return
+        python = APP_DIR / ".venv" / "Scripts" / "pythonw.exe"
+        if not python.exists():
+            python = Path(sys.executable)
+        try:
+            subprocess.Popen([str(python), str(updater)], cwd=str(APP_DIR))
+            self.root.destroy()
+        except Exception as exc:
+            messagebox.showerror("Actualizador", str(exc))
 
     def choose_video(self):
         path = filedialog.askopenfilename(title="Seleccionar vídeo", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm"), ("Todos los archivos", "*.*")])
@@ -392,6 +426,7 @@ class ShortsAIApp:
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
             "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
             "count": self.count_var.get(),
+            "subtitle_style": dict(self.subtitle_style),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
@@ -415,7 +450,7 @@ class ShortsAIApp:
             (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
-                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log)
+                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"])
             self.events.put(("done", str(clips_dir)))
         except Exception as exc:
             self.events.put(("error", f"{type(exc).__name__}: {exc}"))
