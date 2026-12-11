@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: shortsai-windows-release
+  cancel-in-progress: true
+
 jobs:
   build-windows:
     runs-on: windows-latest
