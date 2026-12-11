@@ -1,6 +1,6 @@
 {
   "app": "ShortsAI",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "minimum_updater": "0.1.0",
   "channel": "stable",
   "files": [
@@ -13,6 +13,7 @@
     "subtitle_editor.py",
     "shortsai_updater.py",
     "analisis_multimodal.py",
-    "Iniciar ShortsAI.bat"
+    "Iniciar ShortsAI.bat",
+    "edicion_horizontal.py"
   ]
 }
