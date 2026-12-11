@@ -441,7 +441,7 @@ class ShortsAIApp:
             try:
                 with self.log_lock:
                     with Path(log_path).open("a", encoding="utf-8") as stream:
-                        stream.write(line + "\\n")
+                        stream.write(line + "\n")
             except OSError:
                 pass
         self.events.put(("log", line))
@@ -728,7 +728,7 @@ class ShortsAIApp:
             clips_dir.mkdir(parents=True, exist_ok=True)
             self.log_file = workdir / "registro_proceso.txt"
             self.log_file.write_text(
-                f"Registro de ShortsAI\\nInicio: {datetime.now().isoformat(timespec='seconds')}\\n\\n",
+                f"Registro de ShortsAI\nInicio: {datetime.now().isoformat(timespec='seconds')}\n\n",
                 encoding="utf-8"
             )
             self.log(f"Vídeo: {video}")
@@ -844,8 +844,8 @@ class ShortsAIApp:
                         log_path = Path(value) / "registro_proceso.txt"
                     messagebox.showinfo(
                         "ShortsAI",
-                        f"Proceso terminado.\\n\\nResultados:\\n{value}\\n\\n"
-                        f"Registro completo:\\n{log_path if log_path.is_file() else 'No disponible'}"
+                        f"Proceso terminado.\n\nResultados:\n{value}\n\n"
+                        f"Registro completo:\n{log_path if log_path.is_file() else 'No disponible'}"
                     )
                 elif kind == "error":
                     self.progress.stop(); self.generate_button.config(state="normal"); self.update_button.config(state="normal")
@@ -854,7 +854,7 @@ class ShortsAIApp:
                     self.log_box.insert("end", "\nERROR: " + value + "\n")
                     self.log_box.see("end"); self.log_box.config(state="disabled")
                     log_path = self.log_file
-                    suffix = f"\\n\\nRegistro completo: {log_path}" if log_path else ""
+                    suffix = f"\n\nRegistro completo: {log_path}" if log_path else ""
                     messagebox.showerror("Error en ShortsAI", value + suffix)
         except queue.Empty:
             pass
