@@ -86,6 +86,7 @@ class SubtitleEditor:
             ttk.Button(row, text="Elegir...", command=choose).pack(side="left", padx=8)
 
         combo("Preajuste", "preset", list(PRESETS))
+        self.vars["preset"].trace_add("write", self._apply_preset)
         combo("Fuente", "font", ["Arial", "Segoe UI", "Impact", "Verdana", "Tahoma"])
         spin("Tamaño", "size", 20, 120)
         color("Color del texto", "text_color")
@@ -113,6 +114,18 @@ class SubtitleEditor:
         buttons = ttk.Frame(root); buttons.pack(fill="x", pady=16)
         ttk.Button(buttons, text="Cancelar", command=self.window.destroy).pack(side="right")
         ttk.Button(buttons, text="Guardar estilo", command=self._save).pack(side="right", padx=8)
+
+    def _apply_preset(self, *_):
+        name = self.vars["preset"].get()
+        preset = PRESETS.get(name)
+        if not preset:
+            return
+        for key, value in preset.items():
+            if key in self.vars and key != "preset":
+                try:
+                    self.vars[key].set(value)
+                except tk.TclError:
+                    pass
 
     def _save(self):
         self.result = {key: var.get() for key, var in self.vars.items()}
