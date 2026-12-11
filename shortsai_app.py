@@ -378,6 +378,7 @@ class ShortsAIApp:
         self.duration_var = tk.StringVar(value="20–45 s")
         self.count_var = tk.StringVar(value="5")
         self.mode_var = tk.StringVar(value="Shorts verticales")
+        self.horizontal_mode_var = tk.StringVar(value="Mejores momentos horizontales")
         self.horizontal_choice_var = tk.StringVar(value="Automático")
         self.target_minutes_var = tk.StringVar(value="15")
         self.silence_db_var = tk.StringVar(value="-38")
@@ -394,74 +395,116 @@ class ShortsAIApp:
     def _build_ui(self):
         main = ttk.Frame(self.root, padding=16)
         main.pack(fill="both", expand=True)
-        ttk.Label(main, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(anchor="w")
-        ttk.Label(main, text="Crea Shorts de gameplays, vlogs y cualquier vídeo.").pack(anchor="w", pady=(0, 14))
 
-        ttk.Label(main, text="1. Vídeo de entrada", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        row = ttk.Frame(main); row.pack(fill="x", pady=(5, 12))
+        ttk.Label(main, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Elige qué tipo de edición quieres realizar.").pack(anchor="w", pady=(0, 12))
+
+        source = ttk.LabelFrame(main, text="Vídeo de entrada", padding=10)
+        source.pack(fill="x", pady=(0, 12))
+        row = ttk.Frame(source)
+        row.pack(fill="x")
         ttk.Entry(row, textvariable=self.video_var).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Examinar...", command=self.choose_video).pack(side="left", padx=(8, 0))
 
-        mode_box = ttk.LabelFrame(main, text="Modo de edición", padding=10)
-        mode_box.pack(fill="x", pady=(0, 10))
-        ttk.Combobox(mode_box, textvariable=self.mode_var, state="readonly", values=("Shorts verticales", "Limpiar silencios del directo", "Mejores momentos horizontales")).pack(fill="x")
-        horizontal = ttk.LabelFrame(main, text="Opciones horizontales", padding=8)
-        horizontal.pack(fill="x", pady=(0, 10))
-        ttk.Label(horizontal, text="Selección:").pack(side="left")
-        ttk.Combobox(horizontal, textvariable=self.horizontal_choice_var, state="readonly", values=("Automático", "Elegir manualmente"), width=18).pack(side="left", padx=5)
-        ttk.Label(horizontal, text="Duración objetivo (min):").pack(side="left", padx=(8, 3))
-        ttk.Combobox(horizontal, textvariable=self.target_minutes_var, state="readonly", values=("5", "10", "15", "20", "30", "45", "60"), width=5).pack(side="left")
-        ttk.Label(horizontal, text="Umbral dB:").pack(side="left", padx=(8, 2))
-        ttk.Entry(horizontal, textvariable=self.silence_db_var, width=5).pack(side="left")
-        ttk.Label(horizontal, text="Mín. silencio (s):").pack(side="left", padx=(5, 2))
-        ttk.Entry(horizontal, textvariable=self.silence_min_var, width=5).pack(side="left")
-        ttk.Label(horizontal, text="Margen (s):").pack(side="left", padx=(5, 2))
-        ttk.Entry(horizontal, textvariable=self.silence_padding_var, width=5).pack(side="left")
+        self.notebook = ttk.Notebook(main)
+        self.notebook.pack(fill="x", expand=False)
 
-        settings = ttk.Frame(main)
-        settings.pack(fill="x")
-        left = ttk.LabelFrame(settings, text="2. Tipo de contenido", padding=10)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        vertical = ttk.Frame(self.notebook, padding=12)
+        self.notebook.add(vertical, text="Shorts verticales")
+        horizontal = ttk.Frame(self.notebook, padding=12)
+        self.notebook.add(horizontal, text="Edición horizontal")
+
+        # Pestaña de Shorts verticales
+        profile = ttk.LabelFrame(vertical, text="1. Tipo de contenido", padding=10)
+        profile.pack(fill="x", pady=(0, 8))
         for value, label in [("Automático", "Automático"), ("Gameplay", "Gameplay: Minecraft, GTA, Forza..."), ("Vlog", "Vlog / cámara hablando"), ("General", "Vídeo general")]:
-            ttk.Radiobutton(left, text=label, variable=self.profile_var, value=value).pack(anchor="w", pady=2)
+            ttk.Radiobutton(profile, text=label, variable=self.profile_var, value=value).pack(anchor="w", pady=1)
 
-        right = ttk.LabelFrame(settings, text="3. Cámara y encuadre", padding=10)
-        right.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        layout = ttk.LabelFrame(vertical, text="2. Cámara y encuadre", padding=10)
+        layout.pack(fill="x", pady=(0, 8))
         for value, label in [("Webcam arriba", "Webcam arriba + gameplay abajo"), ("Webcam abajo", "Gameplay arriba + webcam abajo"), ("Sin webcam", "Solo vídeo / vlog vertical")]:
-            ttk.Radiobutton(right, text=label, variable=self.layout_var, value=value).pack(anchor="w", pady=2)
-        ttk.Label(right, text="Los diseños con webcam usan el recorte configurado para tu captura 2560×1440.", wraplength=310).pack(anchor="w", pady=(5, 0))
+            ttk.Radiobutton(layout, text=label, variable=self.layout_var, value=value).pack(anchor="w", pady=1)
+        ttk.Label(layout, text="Los diseños con webcam requieren una captura 2560×1440 con webcam arriba a la izquierda y gameplay a la derecha.", wraplength=800).pack(anchor="w", pady=(4, 0))
 
-        options = ttk.Frame(main)
-        options.pack(fill="x", pady=(12, 0))
-        subs = ttk.LabelFrame(options, text="4. Subtítulos", padding=10)
-        subs.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        ttk.Checkbutton(subs, text="Activar subtítulos", variable=self.subtitle_var).pack(anchor="w")
-        ttk.Button(subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(anchor="w", pady=(6, 0))
-        ttk.Label(subs, text="Desactívalos si quieres clips limpios.").pack(anchor="w", pady=(4, 0))
-        durations = ttk.LabelFrame(options, text="5. Duración de cada Short", padding=10)
-        durations.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        vertical_options = ttk.Frame(vertical)
+        vertical_options.pack(fill="x")
+        durations = ttk.LabelFrame(vertical_options, text="3. Duración de cada Short", padding=10)
+        durations.pack(side="left", fill="both", expand=True, padx=(0, 5))
         for value in ("15–30 s", "20–45 s", "30–60 s"):
             ttk.Radiobutton(durations, text=value, variable=self.duration_var, value=value).pack(anchor="w")
-
-        count = ttk.LabelFrame(main, text="6. Cantidad de Shorts", padding=10)
-        count.pack(fill="x", pady=(12, 0))
+        count = ttk.LabelFrame(vertical_options, text="4. Cantidad de Shorts", padding=10)
+        count.pack(side="left", fill="both", expand=True, padx=(5, 0))
         for value in ("3", "5", "10", "Todos los buenos"):
-            ttk.Radiobutton(count, text=value, variable=self.count_var, value=value).pack(side="left", padx=(0, 18))
+            ttk.Radiobutton(count, text=value, variable=self.count_var, value=value).pack(anchor="w")
 
-        ttk.Label(main, text="La duración del vídeo original no limita la duración de los Shorts. Se analiza toda la grabación.", wraplength=760).pack(anchor="w", pady=(10, 0))
-        self.generate_button = ttk.Button(main, text="GENERAR SHORTS", command=self.start)
-        self.generate_button.pack(fill="x", pady=(14, 8), ipady=7)
+        vertical_subs = ttk.LabelFrame(vertical, text="5. Subtítulos", padding=10)
+        vertical_subs.pack(fill="x", pady=(8, 0))
+        ttk.Checkbutton(vertical_subs, text="Activar subtítulos en los Shorts", variable=self.subtitle_var).pack(side="left")
+        ttk.Button(vertical_subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(side="right")
+
+        # Pestaña de edición horizontal
+        horizontal_mode = ttk.LabelFrame(horizontal, text="Tipo de edición horizontal", padding=10)
+        horizontal_mode.pack(fill="x", pady=(0, 8))
+        ttk.Radiobutton(horizontal_mode, text="Mejores momentos: crea un montaje con las partes más destacadas", variable=self.horizontal_mode_var, value="Mejores momentos horizontales").pack(anchor="w", pady=2)
+        ttk.Radiobutton(horizontal_mode, text="Limpiar silencios: elimina los tramos sin sonido y conserva el formato original", variable=self.horizontal_mode_var, value="Limpiar silencios del directo").pack(anchor="w", pady=2)
+
+        horizontal_profile = ttk.LabelFrame(horizontal, text="Tipo de contenido", padding=10)
+        horizontal_profile.pack(fill="x", pady=(0, 8))
+        for value, label in [("Automático", "Automático"), ("Gameplay", "Gameplay"), ("Vlog", "Vlog"), ("General", "General")]:
+            ttk.Radiobutton(horizontal_profile, text=label, variable=self.profile_var, value=value).pack(side="left", padx=(0, 14))
+
+        h_options = ttk.LabelFrame(horizontal, text="Opciones de montaje", padding=10)
+        h_options.pack(fill="x", pady=(0, 8))
+        hrow = ttk.Frame(h_options)
+        hrow.pack(fill="x", pady=3)
+        ttk.Label(hrow, text="Selección de momentos:").pack(side="left")
+        ttk.Combobox(hrow, textvariable=self.horizontal_choice_var, state="readonly", values=("Automático", "Elegir manualmente"), width=20).pack(side="left", padx=(6, 18))
+        ttk.Label(hrow, text="Duración objetivo:").pack(side="left")
+        ttk.Combobox(hrow, textvariable=self.target_minutes_var, state="readonly", values=("5", "10", "15", "20", "30", "45", "60"), width=6).pack(side="left", padx=6)
+        ttk.Label(h_options, text="La duración objetivo se aplica al montaje de mejores momentos; puede variar según los fragmentos disponibles.", wraplength=800).pack(anchor="w", pady=(2, 0))
+
+        silence = ttk.LabelFrame(horizontal, text="Detección de silencios", padding=10)
+        silence.pack(fill="x", pady=(0, 8))
+        srow = ttk.Frame(silence)
+        srow.pack(fill="x")
+        ttk.Label(srow, text="Umbral (dB):").pack(side="left")
+        ttk.Entry(srow, textvariable=self.silence_db_var, width=7).pack(side="left", padx=(5, 16))
+        ttk.Label(srow, text="Silencio mínimo (s):").pack(side="left")
+        ttk.Entry(srow, textvariable=self.silence_min_var, width=7).pack(side="left", padx=(5, 16))
+        ttk.Label(srow, text="Margen antes/después (s):").pack(side="left")
+        ttk.Entry(srow, textvariable=self.silence_padding_var, width=7).pack(side="left", padx=5)
+        ttk.Label(silence, text="Estos parámetros solo se usan al elegir «Limpiar silencios». Se analiza el volumen general del audio.", wraplength=800).pack(anchor="w", pady=(5, 0))
+
+        horizontal_subs = ttk.LabelFrame(horizontal, text="Subtítulos", padding=10)
+        horizontal_subs.pack(fill="x")
+        ttk.Checkbutton(horizontal_subs, text="Añadir subtítulos al vídeo horizontal", variable=self.subtitle_var).pack(side="left")
+        ttk.Button(horizontal_subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(side="right")
+
+        ttk.Label(main, text="El vídeo original se procesa completo. Los resultados se guardan en la carpeta resultados de ShortsAI.", wraplength=850).pack(anchor="w", pady=(10, 4))
+        self.generate_button = ttk.Button(main, text="GENERAR SHORTS VERTICALES", command=self.start)
+        self.generate_button.pack(fill="x", pady=(8, 8), ipady=7)
+        self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
+
         self.progress = ttk.Progressbar(main, mode="indeterminate")
         self.progress.pack(fill="x")
         ttk.Label(main, textvariable=self.status_var).pack(anchor="w", pady=(5, 8))
         ttk.Label(main, text="Registro de actividad", font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        self.log_box = tk.Text(main, height=12, wrap="word", state="disabled", font=("Consolas", 9))
+        self.log_box = tk.Text(main, height=10, wrap="word", state="disabled", font=("Consolas", 9))
         self.log_box.pack(fill="both", expand=True, pady=(4, 0))
-        bottom = ttk.Frame(main); bottom.pack(fill="x", pady=(8, 0))
+        bottom = ttk.Frame(main)
+        bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Abrir carpeta del proyecto", command=lambda: os.startfile(str(APP_DIR))).pack(side="left")
         ttk.Button(bottom, text="Abrir últimos resultados", command=self.open_results).pack(side="right")
         self.update_button = ttk.Button(bottom, text="Buscar actualizaciones", command=self.check_updates)
         self.update_button.pack(side="right", padx=(0, 8))
+
+    def _tab_changed(self, _event=None):
+        if not hasattr(self, "notebook"):
+            return
+        if self.notebook.index("current") == 0:
+            self.generate_button.config(text="GENERAR SHORTS VERTICALES")
+        else:
+            self.generate_button.config(text="GENERAR VÍDEO HORIZONTAL")
 
     def edit_subtitles(self):
         updated = open_editor(self.root, self.subtitle_style)
@@ -521,7 +564,7 @@ class ShortsAIApp:
         self.progress.start(12)
         self.status_var.set("Preparando análisis...")
         settings = {
-            "mode": self.mode_var.get(), "horizontal_choice": self.horizontal_choice_var.get(),
+            "mode": ("Shorts verticales" if self.notebook.index("current") == 0 else self.horizontal_mode_var.get()), "horizontal_choice": self.horizontal_choice_var.get(),
             "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
             "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
