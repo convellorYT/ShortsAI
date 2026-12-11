@@ -88,15 +88,26 @@ def ffprobe_path():
 
 def probe_video(video):
     ffprobe = ffprobe_path()
-    cmd = [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(video)]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if result.returncode != 0:
-        raise RuntimeError("FFprobe no pudo leer el vídeo: " + result.stderr[-1500:])
-    data = json.loads(result.stdout)
-    duration = float(data.get("format", {}).get("duration", 0))
-    video_stream = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
-    width = int(video_stream.get("width", 0))
-    height = int(video_stream.get("height", 0))
+    cmd = [ffprobe, "-hide_banner", "-v", "error", "-show_entries",
+           "format=duration:stream=codec_type,width,height", "-of", "json", str(video)]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=60, cwd=str(APP_DIR))
+    except Exception as exc:
+        raise RuntimeError(f"No se pudo ejecutar FFprobe ({ffprobe}): {type(exc).__name__}: {exc}") from exc
+    if result.returncode != 0 or not result.stdout.strip():
+        detail = (result.stderr or result.stdout or "(FFprobe no devolvió ningún detalle)").strip()
+        raise RuntimeError(
+            f"FFprobe falló (código {result.returncode}). Ejecutable: {ffprobe}. "
+            f"Vídeo: {video}. Detalle: {detail[-1500:]}"
+        )
+    try:
+        data = json.loads(result.stdout)
+        duration = float(data.get("format", {}).get("duration", 0))
+        video_stream = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
+        width, height = int(video_stream.get("width", 0)), int(video_stream.get("height", 0))
+    except (ValueError, TypeError, json.JSONDecodeError, AttributeError) as exc:
+        raise RuntimeError(f"FFprobe devolvió datos no válidos: {exc}. Salida: {result.stdout[-1000:]}") from exc
     if duration <= 0 or width <= 0 or height <= 0:
         raise RuntimeError("No he podido determinar la duración o resolución del vídeo.")
     return duration, width, height
@@ -687,7 +698,7 @@ class ShortsAIApp:
                 renderizar_intervalos(video, tramos, output, self.log)
                 if settings["subtitles"]:
                     self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
-                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es")
+                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
                     if words:
                         ass_path = workdir / "subtitulos_horizontal.ass"
@@ -698,7 +709,7 @@ class ShortsAIApp:
                 self.events.put(("done", str(workdir)))
                 return
 
-            transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es")
+            transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
             senales = analizar_senales(video, duration, workdir, self.log)
             cantidad = "Todos los buenos" if mode == "Mejores momentos horizontales" else settings["count"]
             candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], cantidad, self.log, senales)
@@ -717,7 +728,7 @@ class ShortsAIApp:
                 output = workdir / f"{video.stem}_mejores_momentos_horizontal.mp4"
                 renderizar_intervalos(video, [(float(x["start"]), float(x["end"])) for x in candidates], output, self.log)
                 if settings["subtitles"]:
-                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es")
+                    final_transcript, _ = transcribir_video(output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
                     if words:
                         ass_path = workdir / "subtitulos_compilacion.ass"
