@@ -227,7 +227,7 @@ def make_ass(words, ass_path, vertical_layout=True, style=None):
     if current:
         groups.append(current)
 
-    header = """[Script Info]
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -242,26 +242,44 @@ Style: Default,{style.get("font", "Arial")},{int(style.get("size", 68))},{ass_co
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events = []
+    animation = style.get("animation", "Palabra por palabra")
+    positions = {"Superior": 300, "Centro": 960, "Centro inferior": 1510, "Inferior": 1740}
+    y = positions.get(style.get("position", "Centro inferior"), 1510)
+    text_color = ass_color(style.get("text_color", "#FFFFFF"))
+    highlight_color = ass_color(style.get("highlight_color", "#FFFF00"))
+
     for group in groups:
-        # Dos líneas equilibradas por número de palabras.
         midpoint = (len(group) + 1) // 2
+        line1 = [ass_escape(item["word"]) for item in group[:midpoint]]
+        line2 = [ass_escape(item["word"]) for item in group[midpoint:]]
+        phrase = " ".join(line1) + (r"\N" + " ".join(line2) if line2 else "")
+        phrase = r"{\an5\pos(540," + str(y) + r")}" + phrase
+
+        if animation in ("Sin animación", "Frase completa"):
+            start_time = group[0]["start"]
+            end_time = max(group[-1]["end"], start_time + 0.1)
+            events.append(f"Dialogue: 0,{ass_time(start_time)},{ass_time(end_time)},Default,,0,0,0,,{phrase}")
+            continue
+
         for idx, active in enumerate(group):
-            start = active["start"]
-            end = group[idx + 1]["start"] if idx + 1 < len(group) else active["end"]
-            end = max(end, start + 0.08)
-            line1, line2 = [], []
+            start_time = active["start"]
+            end_time = group[idx + 1]["start"] if idx + 1 < len(group) else active["end"]
+            end_time = max(end_time, start_time + 0.08)
+            line1_tokens, line2_tokens = [], []
             for j, item in enumerate(group):
                 token = ass_escape(item["word"])
                 if j == idx:
-                    token = r"{\c&H0000FFFF&\fscx118\fscy118\t(0,90,\fscx100\fscy100)}" + token + r"{\c&H00FFFFFF&\fscx100\fscy100}"
-                (line1 if j < midpoint else line2).append(token)
-            text = " ".join(line1)
-            if line2:
-                text += r"\N" + " ".join(line2)
-            # Zona de subtítulos: en gameplay queda en la parte inferior del juego;
-            # en vlog queda centrada en el tercio inferior.
-            text = r"{\an5\pos(540,1510)}" + text
-            events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{text}")
+                    token = (
+                        r"{\c" + highlight_color + r"\fscx118\fscy118\t(0,90,\fscx100\fscy100)}"
+                        + token + r"{\c" + text_color + r"\fscx100\fscy100}"
+                    )
+                (line1_tokens if j < midpoint else line2_tokens).append(token)
+            caption = " ".join(line1_tokens)
+            if line2_tokens:
+                caption += r"\N" + " ".join(line2_tokens)
+            caption = r"{\an5\pos(540," + str(y) + r")}" + caption
+            events.append(f"Dialogue: 0,{ass_time(start_time)},{ass_time(end_time)},Default,,0,0,0,,{caption}")
+
     ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
 
 
