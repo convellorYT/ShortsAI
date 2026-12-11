@@ -127,8 +127,8 @@ def renderizar_intervalos(video, intervalos, destino, log=print):
                 log(line.strip())
         codigo = p.wait()
         if codigo:
-            detalle = "\\n".join(diagnostico[-35:])
-            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\\n{detalle}")
+            detalle = "\n".join(diagnostico[-35:])
+            raise RuntimeError(f"FFmpeg no pudo montar el vídeo horizontal (código {codigo}).\n{detalle}")
     finally:
         if graph_path and os.path.exists(graph_path):
             try:
