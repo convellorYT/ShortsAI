@@ -617,6 +617,7 @@ class ShortsAIApp:
             self.root.after(0, lambda msg=message: self._update_failed(msg))
         finally:
             # El helper termina de usar el staging tras cerrar la aplicación; no borrar aquí.
+            pass
 
     def _update_finished(self, message):
         self.update_button.config(state="normal")
