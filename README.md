@@ -62,6 +62,6 @@ ShortsAI dispone de una compilación portable para Windows x64 generada mediante
 
 La compilación intenta utilizar CUDA si el equipo tiene los controladores y bibliotecas compatibles. Si no puede inicializar CUDA, Faster-Whisper pasa a CPU en modo int8; la transcripción será más lenta. Esta distribución no incluye los controladores NVIDIA ni las bibliotecas CUDA/cuDNN.
 
-En la versión ejecutable, **Buscar actualizaciones** abre GitHub Releases. Para actualizar, cierra ShortsAI, descarga y extrae el paquete nuevo en sustitución de la carpeta anterior. El actualizador Python existente no se utiliza para reemplazar un EXE en ejecución.
+En la versión ejecutable, pulsa **Actualizar ShortsAI** dentro de la aplicación. ShortsAI comprueba la última publicación, descarga el paquete y su checksum SHA-256, verifica la descarga y prepara la instalación. Después se cierra, un asistente externo sustituye la carpeta de la aplicación, conserva `resultados`, `backups`, `config_subtitulos.json`, `modelos` y `cuda-libs`, y vuelve a abrir ShortsAI. Se conserva una copia de seguridad de la carpeta anterior por si fuera necesario recuperar archivos. No tienes que descargar ni sustituir ZIP manualmente.
 
 El flujo de GitHub Actions `.github/workflows/build-windows.yml` construye el ZIP en Windows. Se puede iniciar manualmente desde Actions o publicar una release creando un tag `v*`. La compilación solo se considera lista cuando el job termina correctamente y el ZIP se genera; además, cada versión debe probarse con vídeos reales en un equipo Windows.
