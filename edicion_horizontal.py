@@ -140,21 +140,6 @@ def exportar_srt(words, destino):
     return Path(destino)
 
 
-def mux_subtitulo_ass(video, ass_path, destino, log=print):
-    """Añade ASS como pista desactivable, sin recodificar vídeo ni audio."""
-    ffmpeg = ffmpeg_executable()
-    cmd = [ffmpeg, "-y", "-hide_banner", "-i", str(video), "-i", str(ass_path),
-           "-map", "0:v:0", "-map", "0:a?", "-map", "1:s:0",
-           "-c:v", "copy", "-c:a", "copy", "-c:s", "ass",
-           "-metadata:s:s:0", "language=spa", "-metadata:s:s:0", "title=Español",
-           str(destino)]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if result.returncode:
-        raise RuntimeError("No se pudo añadir la pista ASS seleccionable: " + (result.stderr or "")[-1600:])
-    log("Subtítulos ASS añadidos como pista seleccionable (se pueden activar/desactivar al reproducir).")
-    return Path(destino)
-
-
 def renderizar_intervalos(video, intervalos, destino, log=print):
     """Selecciona los mismos rangos temporales en vídeo y en todas las pistas de audio.
 

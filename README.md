@@ -11,8 +11,8 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Transcripción de voz con Faster-Whisper: en grabaciones OBS multipista se usa la pista 2 (micrófono) y la pista 1 queda disponible para analizar el audio del juego.
 - Detección de silencios basada en la pista de micrófono, con fallback a la pista 1 si no existe la segunda pista.
 - En la edición horizontal se conservan y sincronizan todas las pistas de audio detectadas.
-- Los subtítulos horizontales pueden incluirse como pista ASS seleccionable, conservando el estilo de captions cuando el reproductor dispone de las fuentes necesarias; se pueden activar o desactivar durante la reproducción. El SRT se exporta opcionalmente.
-- Los montajes horizontales se guardan en MKV para admitir ASS sin quemar el texto ni recodificar otra vez el vídeo.
+- Los montajes horizontales se guardan en MP4 para facilitar la importación en Premiere. Se mantienen todas las pistas de audio sincronizadas y no se vuelve a codificar el vídeo al añadir archivos de subtítulos.
+- Los subtítulos ASS conservan su estilo en un archivo lateral para reproductores compatibles. El SRT se puede exportar opcionalmente para importarlo como pista de captions en Premiere; el SRT no conserva los estilos ASS.
 - La edición horizontal prioriza decodificación NVDEC y codificación NVENC en la GPU. NVENC usa QP constante 18, P5, ajuste HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, dos B-frames y GOP de dos segundos. Si NVDEC no funciona con el archivo, reintenta con decodificación por CPU y NVENC; si falla NVENC, usa x264.
 - Análisis audiovisual multimodal ligero: actividad/movimiento visual entre fotogramas y energía/picos de audio, combinado con la transcripción para puntuar ventanas.
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
@@ -47,13 +47,13 @@ ShortsAI combina tres fuentes: (1) transcripción y marcas de tiempo de Faster-W
 
 **Limitación importante:** esta versión no reconoce semánticamente objetos o acciones concretas. No puede afirmar que un cambio visual sea un choque, una explosión, una eliminación o una expresión facial, ni clasificar si una voz expresa alegría o enfado. Detecta actividad y cambios audiovisuales que ayudan a priorizar momentos; la interpretación semántica avanzada requiere un modelo de visión/audio adicional. La selección por transcripción sigue aportando contexto lingüístico.
 
-## Modos de edición horizontal (0.6.21)
+## Modos de edición horizontal (0.6.22)
 
-- **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y añadir subtítulos ASS seleccionables, y opcionalmente exportar un SRT sincronizado.
+- **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.
 - **Selección manual:** muestra una lista de momentos puntuados para incluir o excluir antes de montar el vídeo.
 
-Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector analiza la pista de micrófono (pista 2 de OBS) y no el audio del juego. En grabaciones con una sola pista usa la primera disponible. La salida MKV conserva las pistas de juego y micrófono separadas y sincronizadas con los mismos cortes. La resolución de origen se conserva; la tasa de fotogramas se fija a la tasa media reportada por FFprobe. En equipos compatibles, la edición usa NVDEC para decodificar y NVENC para codificar sin mover los fotogramas de vídeo a memoria del sistema. Si NVDEC no se puede usar con el archivo, reintenta por CPU; si NVENC falla, pasa a x264. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
+Los ajustes de silencios permiten configurar el umbral en dB, el silencio mínimo y el margen conservado. El detector analiza la pista de micrófono (pista 2 de OBS) y no el audio del juego. En grabaciones con una sola pista usa la primera disponible. La salida MP4 conserva las pistas de juego y micrófono separadas y sincronizadas con los mismos cortes. La resolución de origen se conserva; la tasa de fotogramas se fija a la tasa media reportada por FFprobe. En equipos compatibles, la edición usa NVDEC para decodificar y NVENC para codificar sin mover los fotogramas de vídeo a memoria del sistema. Si NVDEC no se puede usar con el archivo, reintenta por CPU; si NVENC falla, pasa a x264. La compilación de mejores momentos sigue usando puntuación heurística de transcripción, movimiento visual y energía de audio; no reconoce semánticamente choques, eliminaciones ni emociones.
 
 
 ## Ejecutable de Windows (0.6.1)
