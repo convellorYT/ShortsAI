@@ -65,7 +65,12 @@ def log_safe(callback, text):
 
 def bundled_tool(name):
     executable = name + (".exe" if os.name == "nt" else "")
-    candidates = [APP_DIR / "ffmpeg" / executable, APP_DIR / executable]
+    bundled_dir = APP_DIR / "ffmpeg"
+    if bundled_dir.is_dir():
+        # También permite que módulos auxiliares que llaman a "ffmpeg" por PATH
+        # encuentren el binario portable incluido en el paquete.
+        os.environ["PATH"] = str(bundled_dir) + os.pathsep + os.environ.get("PATH", "")
+    candidates = [bundled_dir / executable, APP_DIR / executable]
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
