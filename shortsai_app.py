@@ -87,9 +87,7 @@ def ffprobe_path():
 
 
 def probe_video(video):
-    ffprobe = shutil.which("ffprobe")
-    if not ffprobe:
-        raise RuntimeError("No encuentro ffprobe. Instala FFmpeg completo y añádelo al PATH.")
+    ffprobe = ffprobe_path()
     cmd = [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(video)]
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
