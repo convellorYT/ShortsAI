@@ -19,6 +19,17 @@ def ffmpeg_executable():
         return found
     raise RuntimeError("No encuentro FFmpeg. Instala FFmpeg o usa la distribución completa de ShortsAI.")
 
+def ffprobe_executable():
+    base = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    executable = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    for candidate in (base / "ffmpeg" / executable, base / executable):
+        if candidate.is_file():
+            return str(candidate)
+    found = shutil.which("ffprobe")
+    if found:
+        return found
+    raise RuntimeError("No encuentro FFprobe para identificar las pistas de audio.")
+
 def detectar_silencios(video, duracion, log=print, umbral_db=-38, minimo=1.2, audio_stream_index=1):
     ffmpeg = ffmpeg_executable()
     filtro = f"silencedetect=noise={float(umbral_db):.1f}dB:d={float(minimo):.2f}"
@@ -67,16 +78,35 @@ def intervalos_conservados(duracion, silencios, margen=0.35):
 def renderizar_intervalos(video, intervalos, destino, log=print):
     if not intervalos:
         raise ValueError("No hay momentos seleccionados.")
+    # Conserva las dos pistas independientes de OBS: juego (1) y micrófono (2).
+    import json
+    probe = subprocess.run(
+        [ffprobe_executable(), "-v", "error", "-select_streams", "a",
+         "-show_entries", "stream=index", "-of", "json", str(video)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    try:
+        audio_count = len(json.loads(probe.stdout).get("streams", [])) if probe.returncode == 0 else 1
+    except (ValueError, json.JSONDecodeError):
+        audio_count = 1
+    audio_count = 2 if audio_count >= 2 else 1
     filtros = []
     for i, (a, b) in enumerate(intervalos):
         filtros.append(f"[0:v:0]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{i}]")
-        filtros.append(f"[0:a:0]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{i}]")
-    entradas = "".join(f"[v{i}][a{i}]" for i in range(len(intervalos)))
-    filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a=1[outv][outa]")
+        for track in range(audio_count):
+            filtros.append(f"[0:a:{track}]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{track}_{i}]")
+    entradas = "".join(
+        f"[v{i}]" + "".join(f"[a{track}_{i}]" for track in range(audio_count))
+        for i in range(len(intervalos))
+    )
+    outputs = "".join(f"[outa{track}]" for track in range(audio_count))
+    filtros.append(f"{entradas}concat=n={len(intervalos)}:v=1:a={audio_count}[outv]{outputs}")
     cmd = [ffmpeg_executable(), "-y", "-hide_banner", "-i", str(video), "-filter_complex", ";".join(filtros),
-           "-map", "[outv]", "-map", "[outa]", "-c:v", "libx264", "-preset", "medium",
-           "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-           "-movflags", "+faststart", str(destino)]
+           "-map", "[outv]"]
+    for track in range(audio_count):
+        cmd += ["-map", f"[outa{track}]"]
+    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destino)]
     log(f"Montando vídeo horizontal con {len(intervalos)} segmentos...")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace")
