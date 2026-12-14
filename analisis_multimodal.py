@@ -59,17 +59,22 @@ def _leer_video(video, duracion, log):
     return _normalizar(cambios)
 
 
-def _leer_audio(video, duracion, workdir, log):
-    """Extrae audio mono a 8 kHz y calcula RMS/picos por bloques de medio segundo."""
+def _leer_audio(video, duracion, workdir, log, audio_stream_index=1):
+    """Extrae la pista de voz de OBS (normalmente la segunda) y mide su energía."""
     wav_path = Path(workdir) / "audio_analisis_temporal.wav"
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "8000", "-c:a", "pcm_s16le", str(wav_path)
+        "-map", f"0:a:{int(audio_stream_index)}", "-vn", "-ac", "1", "-ar", "8000", "-c:a", "pcm_s16le", str(wav_path)
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
-        log("No se pudo extraer audio para análisis de intensidad; se continuará con imagen y voz.")
-        return [0.0] * max(1, int(math.ceil(duracion)))
+        if int(audio_stream_index) != 0:
+            log("No se encontró la pista de micrófono para medir la voz; se probará la primera pista de audio.")
+            cmd[cmd.index("-map") + 1] = "0:a:0"
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode:
+            log("No se pudo extraer audio para análisis de intensidad; se continuará con imagen y transcripción.")
+            return [0.0] * max(1, int(math.ceil(duracion)))
     energias = []
     try:
         with wave.open(str(wav_path), "rb") as wav:
@@ -102,12 +107,12 @@ def _leer_audio(video, duracion, workdir, log):
     return _normalizar(por_segundo)
 
 
-def analizar_senales(video, duracion, workdir, log=print):
+def analizar_senales(video, duracion, workdir, log=print, audio_stream_index=1):
     """Devuelve listas por segundo: movimiento visual y energía de audio."""
     log("Analizando imagen: movimiento y cambios entre fotogramas...")
     visual = _leer_video(video, duracion, log)
     log("Analizando audio: intensidad y picos...")
-    audio = _leer_audio(video, duracion, workdir, log)
+    audio = _leer_audio(video, duracion, workdir, log, audio_stream_index=audio_stream_index)
     log("Análisis audiovisual terminado.")
     return {"visual": visual, "audio": audio}
 
@@ -121,15 +126,17 @@ def puntuacion_ventana(senales, inicio, fin, perfil):
     if b <= a:
         return 0.0, 0.0
 
-    def top_media(values):
+    def actividad_sostenida(values):
         fragmento = values[a:b]
         if not fragmento:
             return 0.0
         top = sorted(fragmento, reverse=True)[:max(1, len(fragmento) // 5)]
-        return sum(top) / len(top)
+        media = sum(fragmento) / len(fragmento)
+        # Reduce el peso de un pico aislado de juego o de imagen.
+        return 0.7 * media + 0.3 * (sum(top) / len(top))
 
-    visual = top_media(senales.get("visual", []))
-    audio = top_media(senales.get("audio", []))
+    visual = actividad_sostenida(senales.get("visual", []))
+    audio = actividad_sostenida(senales.get("audio", []))
     # Ambos perfiles usan ambas modalidades, pero gameplay pondera algo más
     # la actividad visual y vlog la dinámica de audio.
     return visual, audio
