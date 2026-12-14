@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 import re
+import unicodedata
 import sys
 import urllib.request
 import webbrowser
@@ -180,28 +181,46 @@ def score_window(words, start, end, profile):
     if len(selected) < 3:
         return None
     text = " ".join(w["word"] for w in selected)
-    low = text.casefold()
     duration = max(0.1, end - start)
     count = len(selected)
     density = count / duration
-    # Puntuación heurística basada en voz, expresiones, énfasis y variedad.
-    score = min(count / 5.0, 13.0)
-    score += min(density * 2.0, 5.0)
+
+    def normalizar(token):
+        token = unicodedata.normalize("NFKD", token.casefold())
+        return "".join(ch for ch in token if not unicodedata.combining(ch)).strip(".,!?¿¡:;\"'()[]{}…")
+
+    tokens = [normalizar(w["word"]) for w in selected]
+    stopwords = {
+        "a", "al", "de", "del", "el", "la", "las", "lo", "los", "un", "una", "unos", "unas",
+        "y", "o", "pero", "que", "como", "por", "para", "con", "sin", "en",
+        "es", "son", "ser", "estar", "estoy", "esta", "estan", "era", "fue", "me", "te", "se",
+        "mi", "tu", "su", "yo", "ella", "nos", "no", "si", "ya", "muy", "mas",
+        "pues", "eh", "este", "esto", "vale", "bueno", "mmm", "ah"
+    }
+    content = [token for token in tokens if len(token) > 2 and token not in stopwords]
+    unique_ratio = len(set(content)) / max(1, len(content))
+    # Da más peso a lo que se dice que al mero hecho de hablar deprisa.
+    score = min(len(content) * 0.72, 14.0)
+    score += min(density * 1.0, 3.0)
+    score += unique_ratio * 5.0
     keywords = PROFILE_KEYWORDS.get(profile, PROFILE_KEYWORDS["General"])
-    score += sum(2.8 for keyword in keywords if keyword in low)
-    score += min(sum(w["word"].count("!") for w in selected) * 1.2, 4.0)
-    score += min(sum(w["word"].count("?") for w in selected) * 0.8, 3.0)
+    padded = " " + " ".join(tokens) + " "
+    matched_cues = sum(1 for keyword in keywords if " " + normalizar(keyword) + " " in padded)
+    score += min(matched_cues * 1.8, 5.4)
+    score += min(sum(w["word"].count("!") for w in selected) * 1.0, 3.0)
+    score += min(sum(w["word"].count("?") for w in selected) * 0.7, 2.1)
     score += min(sum(1 for w in selected if w["word"].isupper() and len(w["word"]) > 2) * 0.5, 2.0)
-    if any(k in low for k in ("jajaja", "jeje", "risas")):
+    if any(token in ("jajaja", "jeje", "risas") for token in tokens):
         score += 3.0
-    # Penaliza ventanas con muy poca voz y evita premiar solo hablar deprisa.
+    # Premia el cierre de una frase y penaliza la repetición excesiva.
+    if selected[-1]["word"].rstrip().endswith((".", "!", "?", "…")):
+        score += 1.8
+    score -= max(0.0, 0.55 - unique_ratio) * 8.0
     if density < 0.12:
         score -= 5.0
-    if density > 4.5:
-        score -= 1.5
     return {"start": round(start, 3), "end": round(end, 3),
             "duration": round(duration, 3), "score": round(score, 3),
-            "text": text, "word_count": count}
+            "text": text, "word_count": count, "content_word_count": len(content)}
 
 
 def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback, senales=None):
@@ -254,6 +273,9 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
                 candidate["score"] += visual_score * 4.0 + audio_score * 4.0
             candidate["visual_activity"] = round(visual_score, 3)
             candidate["audio_activity"] = round(audio_score, 3)
+            # La actividad solo confirma texto con contenido; no inventa clips por un pico suelto.
+            if candidate["word_count"] >= 3 and candidate.get("content_word_count", 0) < 2:
+                candidate["score"] -= 8.0
             candidates.append(candidate)
         if index % 100 == 0:
             log_callback(f"Ventanas analizadas: {index}/{len(starts)}")
@@ -263,6 +285,15 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
     for candidate in candidates:
         # Evita clips repetidos o muy solapados.
         if any(candidate["start"] < old["end"] + 5 and candidate["end"] > old["start"] - 5 for old in chosen):
+            continue
+        current_words = {word for word in re.findall(r"[\wáéíóúñ]+", candidate.get("text", "").casefold()) if len(word) > 3}
+        duplicate_topic = False
+        for old in chosen:
+            old_words = {word for word in re.findall(r"[\wáéíóúñ]+", old.get("text", "").casefold()) if len(word) > 3}
+            if current_words and old_words and len(current_words & old_words) / len(current_words | old_words) >= 0.62:
+                duplicate_topic = True
+                break
+        if duplicate_topic:
             continue
         chosen.append(candidate)
         if clip_count != "Todos los buenos" and len(chosen) >= int(clip_count):
@@ -809,7 +840,7 @@ class ShortsAIApp:
                 return
 
             transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
-            senales = analizar_senales(video, duration, workdir, self.log)
+            senales = analizar_senales(video, duration, workdir, self.log, audio_stream_index=1)
             cantidad = "Todos los buenos" if mode == "Mejores momentos horizontales" else settings["count"]
             candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], cantidad, self.log, senales)
             if mode == "Mejores momentos horizontales":
