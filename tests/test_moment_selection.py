@@ -1,0 +1,45 @@
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from analisis_multimodal import puntuacion_ventana
+from shortsai_app import score_window
+
+
+def make_words(text, start=0.0, step=0.5):
+    words = []
+    for index, value in enumerate(text.split()):
+        left = start + index * step
+        words.append({"word": value, "start": left, "end": left + step * 0.8, "probability": 0.95})
+    return words
+
+
+class MomentSelectionTests(unittest.TestCase):
+    def test_informative_varied_dialogue_beats_filler(self):
+        filler = make_words("eh bueno vale pues esto es lo que hay y nada", step=1.0)
+        story = make_words(
+            "espera mira el enemigo acaba de aparecer detrás de la puerta no puede ser "
+            "hemos perdido todo el equipo pero todavía podemos escapar por el túnel", step=0.5
+        )
+        filler_score = score_window(filler, 0, 20, "Gameplay")
+        story_score = score_window(story, 0, 20, "Gameplay")
+        self.assertIsNotNone(filler_score)
+        self.assertGreater(story_score["score"], filler_score["score"] + 5)
+        self.assertGreater(story_score["content_word_count"], filler_score["content_word_count"])
+
+    def test_single_activity_spike_does_not_dominate_window(self):
+        isolated = {"visual": [0.0] * 19 + [1.0], "audio": [0.0] * 19 + [1.0]}
+        steady = {"visual": [0.3] * 20, "audio": [0.3] * 20}
+        isolated_scores = puntuacion_ventana(isolated, 0, 20, "Gameplay")
+        steady_scores = puntuacion_ventana(steady, 0, 20, "Gameplay")
+        self.assertLess(isolated_scores[0], 0.5)
+        self.assertLess(isolated_scores[1], 0.5)
+        self.assertGreater(steady_scores[0], 0.25)
+        self.assertGreater(steady_scores[1], 0.25)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
