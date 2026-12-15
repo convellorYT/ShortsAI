@@ -10,6 +10,7 @@ from edicion_horizontal import (
     _nvenc_video_args, exportar_srt, ffmpeg_executable, ffprobe_executable,
     renderizar_intervalos,
 )
+from analisis_multimodal import _leer_video
 
 
 def run(cmd):
