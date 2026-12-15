@@ -23,41 +23,56 @@ def _normalizar(valores):
 
 
 def _leer_video(video, duracion, log):
-    """Mide diferencias entre fotogramas consecutivos muestreados a 1 fps."""
-    cmd = [
+    """Mide movimiento a 1 fps, usando NVDEC para no decodificar todo en la CPU."""
+    cpu_cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video),
         "-an", "-vf", "fps=1,scale=160:90:flags=fast_bilinear,format=gray",
         "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"
     ]
+    # Escala los frames en la GPU antes de descargarlos para reducir tanto
+    # la carga de CPU como el tráfico entre GPU y memoria del sistema.
+    gpu_cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-hwaccel", "cuda",
+        "-hwaccel_output_format", "cuda", "-i", str(video), "-an",
+        "-vf", "scale_cuda=160:90,hwdownload,format=nv12,fps=1,format=gray",
+        "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"
+    ]
     frame_bytes = 160 * 90
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    cambios = []
-    anterior = None
-    try:
-        while True:
-            frame = process.stdout.read(frame_bytes)
-            if len(frame) != frame_bytes:
-                break
-            if anterior is None:
-                cambios.append(0.0)
-            else:
-                # Submuestreo determinista para reducir el coste de CPU.
-                diferencia = sum(abs(frame[i] - anterior[i]) for i in range(0, frame_bytes, 8))
-                cambios.append(diferencia / ((frame_bytes + 7) // 8 * 255))
-            anterior = frame
-            if len(cambios) % 600 == 0:
-                log(f"Análisis visual: {len(cambios)} fotogramas muestreados...")
-        error = process.stderr.read().decode("utf-8", errors="replace")
-        code = process.wait()
-        if code:
-            raise RuntimeError("FFmpeg no pudo analizar los fotogramas: " + error[-1200:])
-    finally:
-        if process.poll() is None:
-            process.kill()
+
+    def leer(cmd):
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        cambios = []
+        anterior = None
+        try:
+            while True:
+                frame = process.stdout.read(frame_bytes)
+                if len(frame) != frame_bytes:
+                    break
+                if anterior is None:
+                    cambios.append(0.0)
+                else:
+                    diferencia = sum(abs(frame[i] - anterior[i]) for i in range(0, frame_bytes, 8))
+                    cambios.append(diferencia / ((frame_bytes + 7) // 8 * 255))
+                anterior = frame
+                if len(cambios) % 600 == 0:
+                    log(f"Análisis visual: {len(cambios)} fotogramas muestreados...")
+            error = process.stderr.read().decode("utf-8", errors="replace")
+            code = process.wait()
+            return cambios, code, error
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    log("Decodificando imagen con NVDEC y muestreando a 1 fps...")
+    cambios, code, error = leer(gpu_cmd)
+    if code:
+        log("NVDEC no está disponible para este archivo; se analizará la imagen con CPU. " + error[-300:])
+        cambios, code, error = leer(cpu_cmd)
+    if code:
+        raise RuntimeError("FFmpeg no pudo analizar los fotogramas: " + error[-1200:])
     esperado = max(1, int(math.ceil(duracion)))
     cambios = (cambios + [0.0] * esperado)[:esperado]
     return _normalizar(cambios)
-
 
 def _leer_audio(video, duracion, workdir, log, audio_stream_index=1):
     """Extrae la pista de voz de OBS (normalmente la segunda) y mide su energía."""

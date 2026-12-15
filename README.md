@@ -44,11 +44,11 @@ La primera actualización requiere conexión a Internet. Mantén ShortsAI cerrad
 
 ## Cómo funciona la selección de momentos
 
-ShortsAI combina la transcripción y sus marcas de tiempo con actividad visual muestreada a 1 fps y energía de audio por bloques de medio segundo. El texto se puntúa por cantidad y variedad de palabras con contenido, expresiones relevantes para el perfil y cierres de frase; la energía continua y el movimiento ayudan a priorizar, pero un pico aislado no basta. En OBS multipista se analiza la pista 2 (micrófono), igual que la transcripción; si no existe, se prueba la primera pista. Ambos modos de clips usan el mismo selector y se descartan ventanas solapadas o casi duplicadas por vocabulario.
+ShortsAI combina la transcripción y sus marcas de tiempo con actividad visual muestreada a 1 fps con NVDEC cuando está disponible y energía de audio por bloques de medio segundo. El texto se puntúa por cantidad y variedad de palabras con contenido, expresiones relevantes para el perfil y cierres de frase; la energía continua y el movimiento ayudan a priorizar, pero un pico aislado no basta. En OBS multipista se analiza la pista 2 (micrófono), igual que la transcripción; si no existe, se prueba la primera pista. Ambos modos de clips usan el mismo selector y se descartan ventanas solapadas o casi duplicadas por vocabulario.
 
 **Limitación importante:** esta versión usa puntuación heurística, no un modelo que comprenda el significado completo del vídeo. No puede afirmar que una escena contenga un choque, una eliminación, una broma o una reacción, ni valorar si un momento es interesante para una audiencia. Las señales nuevas reducen selecciones por ruido, frases poco informativas y repeticiones, pero la selección semántica real requiere un modelo de vídeo/audio adicional.
 
-## Modos de edición horizontal (0.6.24)
+## Modos de edición horizontal (0.6.25)
 
 - **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.

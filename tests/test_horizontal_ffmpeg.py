@@ -10,6 +10,7 @@ from edicion_horizontal import (
     _nvenc_video_args, exportar_srt, ffmpeg_executable, ffprobe_executable,
     renderizar_intervalos,
 )
+from analisis_multimodal import _leer_video
 
 
 def run(cmd):
@@ -47,6 +48,11 @@ def main():
             "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)
         ])
+
+        analysis_log = []
+        movement = _leer_video(source, 50.0, analysis_log.append)
+        assert len(movement) == 50, "El análisis visual debe devolver una muestra por segundo"
+        assert analysis_log and "NVDEC" in analysis_log[0], "El análisis debe intentar usar el decodificador NVIDIA"
 
         # Stress test: 500 cortes independientes en una grabación de 50 s.
         # Cada intervalo conserva un fotograma a 25 fps aproximadamente y
