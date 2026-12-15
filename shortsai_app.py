@@ -4,6 +4,7 @@
 import os
 import json
 import hashlib
+import math
 import tempfile
 import traceback
 import zipfile
@@ -178,7 +179,7 @@ def flatten_words(transcript):
 
 def score_window(words, start, end, profile):
     selected = [w for w in words if w["end"] > start and w["start"] < end]
-    if len(selected) < 3:
+    if len(selected) < 8:
         return None
     text = " ".join(w["word"] for w in selected)
     duration = max(0.1, end - start)
@@ -198,6 +199,13 @@ def score_window(words, start, end, profile):
         "pues", "eh", "este", "esto", "vale", "bueno", "mmm", "ah"
     }
     content = [token for token in tokens if len(token) > 2 and token not in stopwords]
+    if len(content) < 4:
+        return None
+    # Exige voz repartida en varios segundos: unos pocos términos dentro de una
+    # ventana larga no justifican presentar el tramo como un momento interesante.
+    active_seconds = {int(w["start"]) for w in selected}
+    if len(active_seconds) < max(3, int(math.ceil(duration * 0.18))):
+        return None
     unique_ratio = len(set(content)) / max(1, len(content))
     # Da más peso a lo que se dice que al mero hecho de hablar deprisa.
     score = min(len(content) * 0.72, 14.0)
@@ -257,7 +265,9 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
     for index, start in enumerate(starts, 1):
         end = min(video_duration, start + window_len)
         candidate = score_window(words, start, end, profile)
-        if candidate is None and senales:
+        # Si la grabación sí tiene voz, no rellenar los huecos sin transcripción
+        # con ventanas elegidas solo por movimiento o ruido.
+        if candidate is None and senales and len(words) == 0:
             candidate = {"start": round(start, 3), "end": round(end, 3),
                          "duration": round(end - start, 3), "score": 0.0,
                          "text": "", "word_count": 0}
@@ -300,7 +310,9 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
             break
     chosen.sort(key=lambda c: c["start"])
     if not chosen:
-        raise RuntimeError("No he encontrado ventanas con suficiente voz. Prueba otro perfil o revisa el audio.")
+        raise RuntimeError("No he encontrado momentos con suficiente voz y contenido. Revisa la pista de micrófono o prueba otro vídeo.")
+    if clip_count != "Todos los buenos" and len(chosen) < int(clip_count):
+        log_callback(f"Solo he encontrado {len(chosen)} momentos con suficiente voz; se omiten ventanas silenciosas.")
     log_callback(f"Momentos seleccionados: {len(chosen)}")
     return chosen
 

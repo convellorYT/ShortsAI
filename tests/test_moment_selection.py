@@ -5,7 +5,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analisis_multimodal import puntuacion_ventana
-from shortsai_app import score_window
+from shortsai_app import score_window, select_clips
 
 
 def make_words(text, start=0.0, step=0.5):
@@ -25,9 +25,32 @@ class MomentSelectionTests(unittest.TestCase):
         )
         filler_score = score_window(filler, 0, 20, "Gameplay")
         story_score = score_window(story, 0, 20, "Gameplay")
-        self.assertIsNotNone(filler_score)
-        self.assertGreater(story_score["score"], filler_score["score"] + 5)
-        self.assertGreater(story_score["content_word_count"], filler_score["content_word_count"])
+        self.assertIsNone(filler_score, "El habla de relleno no debe calificar como momento")
+        self.assertIsNotNone(story_score)
+        self.assertGreater(story_score["score"], 8)
+        self.assertGreater(story_score["content_word_count"], 4)
+
+
+    def test_short_utterance_cannot_qualify_a_long_silent_window(self):
+        few_words = make_words("mira eso vaya", start=4.0, step=0.1)
+        self.assertIsNone(score_window(few_words, 0.0, 24.0, "Gameplay"))
+
+    def test_signal_only_silence_is_not_selected_when_transcript_has_speech(self):
+        words = make_words(
+            "espera mira el enemigo aparece detrás de la puerta no puede ser "
+            "hemos perdido todo el equipo pero todavía podemos escapar por el túnel",
+            start=90.0, step=0.6
+        )
+        transcript = [{"start": words[0]["start"], "end": words[-1]["end"], "words": words}]
+        # Señales altas en toda la grabación simulan ruido visual/sonoro también
+        # durante los huecos silenciosos: solo se deben elegir ventanas con voz útil.
+        signals = {"visual": [1.0] * 180, "audio": [1.0] * 180}
+        chosen = select_clips(
+            transcript, 180.0, "Gameplay", "15–30 s", "3", lambda _: None, signals
+        )
+        self.assertTrue(chosen)
+        self.assertTrue(all(item["word_count"] >= 8 for item in chosen))
+        self.assertTrue(all(item["content_word_count"] >= 4 for item in chosen))
 
     def test_single_activity_spike_does_not_dominate_window(self):
         isolated = {"visual": [0.0] * 19 + [1.0], "audio": [0.0] * 19 + [1.0]}
