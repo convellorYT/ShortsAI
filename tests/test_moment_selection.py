@@ -25,9 +25,10 @@ class MomentSelectionTests(unittest.TestCase):
         )
         filler_score = score_window(filler, 0, 20, "Gameplay")
         story_score = score_window(story, 0, 20, "Gameplay")
-        self.assertIsNotNone(filler_score)
-        self.assertGreater(story_score["score"], filler_score["score"] + 5)
-        self.assertGreater(story_score["content_word_count"], filler_score["content_word_count"])
+        self.assertIsNone(filler_score, "El habla de relleno no debe calificar como momento")
+        self.assertIsNotNone(story_score)
+        self.assertGreater(story_score["score"], 8)
+        self.assertGreater(story_score["content_word_count"], 4)
 
 
     def test_short_utterance_cannot_qualify_a_long_silent_window(self):
