@@ -1,11 +1,12 @@
 import sys
 from pathlib import Path
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analisis_multimodal import puntuacion_ventana
-from shortsai_app import score_window, select_clips
+from shortsai_app import load_output_directory, save_output_directory, score_window, select_clips
 
 
 def make_words(text, start=0.0, step=0.5):
@@ -17,6 +18,21 @@ def make_words(text, start=0.0, step=0.5):
 
 
 class MomentSelectionTests(unittest.TestCase):
+    def test_selected_output_directory_is_created_and_persisted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "settings" / "config_salida.json"
+            selected = root / "drive" / "ShortsAI"
+            saved = save_output_directory(selected, config)
+            self.assertTrue(saved.is_dir())
+            self.assertEqual(load_output_directory(config), saved)
+
+    def test_invalid_output_config_uses_default(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / "config_salida.json"
+            config.write_text("{invalid", encoding="utf-8")
+            self.assertEqual(load_output_directory(config), __import__("shortsai_app").RESULTS_DIR)
+
     def test_informative_varied_dialogue_beats_filler(self):
         filler = make_words("eh bueno vale pues esto es lo que hay y nada", step=1.0)
         story = make_words(
