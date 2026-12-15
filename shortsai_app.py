@@ -35,6 +35,38 @@ if os.name == "nt" and getattr(sys, "frozen", False):
 else:
     USER_DATA_DIR = APP_DIR
 RESULTS_DIR = USER_DATA_DIR / "resultados"
+OUTPUT_DIR_CONFIG = USER_DATA_DIR / "config_salida.json"
+
+
+def load_output_directory(config_path=None):
+    """Devuelve la carpeta configurada o la carpeta de resultados predeterminada."""
+    config_path = Path(config_path) if config_path else OUTPUT_DIR_CONFIG
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        value = data.get("output_dir") if isinstance(data, dict) else None
+        return Path(value).expanduser() if value else RESULTS_DIR
+    except (OSError, ValueError, TypeError, AttributeError):
+        return RESULTS_DIR
+
+
+def save_output_directory(directory, config_path=None):
+    """Guarda de forma atómica una carpeta de salida y la crea si hace falta."""
+    selected = Path(directory).expanduser().resolve()
+    selected.mkdir(parents=True, exist_ok=True)
+    config_path = Path(config_path) if config_path else OUTPUT_DIR_CONFIG
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = config_path.with_name(config_path.name + ".tmp")
+    try:
+        temporary.write_text(json.dumps({"output_dir": str(selected)}, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, config_path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return selected
+
+
 FPS = 60
 OUTPUT_W, OUTPUT_H = 1080, 1920
 
@@ -480,6 +512,7 @@ class ShortsAIApp:
         self.root.minsize(820, 820)
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
+        self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
@@ -543,6 +576,11 @@ class ShortsAIApp:
         row.pack(fill="x")
         ttk.Entry(row, textvariable=self.video_var).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Examinar...", command=self.choose_video).pack(side="left", padx=(8, 0))
+        output_row = ttk.Frame(source)
+        output_row.pack(fill="x", pady=(8, 0))
+        ttk.Label(output_row, text="Guardar resultados en:").pack(side="left")
+        ttk.Entry(output_row, textvariable=self.output_dir_var, state="readonly").pack(side="left", fill="x", expand=True, padx=(8, 8))
+        ttk.Button(output_row, text="Cambiar...", command=self.choose_output_dir).pack(side="left")
 
         self.notebook = ttk.Notebook(main)
         self.notebook.pack(fill="x", expand=False)
@@ -621,7 +659,7 @@ class ShortsAIApp:
         ttk.Button(horizontal_subs, text="Personalizar apariencia...", command=self.edit_subtitles).pack(anchor="e")
         ttk.Label(horizontal_subs, text="El vídeo se guarda en MP4. ASS conserva el estilo como archivo separado; activa la copia SRT para importarla como pista de subtítulos en Premiere.", wraplength=800).pack(anchor="w", pady=(5, 0))
 
-        ttk.Label(main, text="El vídeo original se procesa completo. Los resultados se guardan en la carpeta resultados de ShortsAI.", wraplength=850).pack(anchor="w", pady=(10, 4))
+        ttk.Label(main, text="El vídeo original se procesa completo. Los resultados se guardan en la carpeta seleccionada.", wraplength=850).pack(anchor="w", pady=(10, 4))
         self.generate_button = ttk.Button(main, text="GENERAR SHORTS VERTICALES", command=self.start)
         self.generate_button.pack(fill="x", pady=(8, 8), ipady=7)
         self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
@@ -780,6 +818,20 @@ class ShortsAIApp:
         if path:
             self.video_var.set(path)
 
+    def choose_output_dir(self):
+        current = Path(self.output_dir_var.get()).expanduser()
+        initial = current if current.is_dir() else (current.parent if current.parent.is_dir() else Path.home())
+        selected = filedialog.askdirectory(title="Elegir carpeta para guardar resultados", initialdir=str(initial))
+        if not selected:
+            return
+        try:
+            saved = save_output_directory(selected)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Carpeta de resultados", f"No se pudo usar o guardar esa carpeta:\n{exc}")
+            return
+        self.output_dir_var.set(str(saved))
+        self.log(f"Carpeta de resultados configurada: {saved}")
+
     def start(self):
         video = Path(self.video_var.get().strip().strip('"'))
         if not video.is_file():
@@ -791,6 +843,12 @@ class ShortsAIApp:
         except RuntimeError:
             messagebox.showerror("FFmpeg", "No encuentro ffmpeg y ffprobe en el PATH.")
             return
+        try:
+            output_dir = save_output_directory(self.output_dir_var.get().strip())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Carpeta de resultados", f"No se puede escribir en la carpeta seleccionada:\n{exc}")
+            return
+        self.output_dir_var.set(str(output_dir))
         self.generate_button.config(state="disabled")
         self.update_button.config(state="disabled")
         self.progress.stop()
@@ -807,13 +865,16 @@ class ShortsAIApp:
             "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
             "horizontal_srt": self.horizontal_srt_var.get(),
             "horizontal_fast": self.horizontal_fast_var.get(),
+            "output_dir": str(output_dir),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
     def worker(self, video, settings):
         try:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            workdir = RESULTS_DIR / f"{video.stem[:60]}_{stamp}"
+            output_root = Path(settings.get("output_dir") or RESULTS_DIR).expanduser()
+            output_root.mkdir(parents=True, exist_ok=True)
+            workdir = output_root / f"{video.stem[:60]}_{stamp}"
             clips_dir = workdir / "clips"
             clips_dir.mkdir(parents=True, exist_ok=True)
             self.log_file = workdir / "registro_proceso.txt"
@@ -822,6 +883,7 @@ class ShortsAIApp:
                 encoding="utf-8"
             )
             self.log(f"Vídeo: {video}")
+            self.log(f"Carpeta de resultados: {workdir}")
             self.log(f"Registro completo: {self.log_file}")
             self.log(f"Perfil: {settings['profile']} | Cámara: {settings['layout']} | Subtítulos: {settings['subtitles']}")
             duration, width, height = probe_video(video)
@@ -969,8 +1031,8 @@ class ShortsAIApp:
         if self.last_results and Path(self.last_results).exists():
             os.startfile(self.last_results)
         else:
-            results = RESULTS_DIR
-            results.mkdir(exist_ok=True)
+            results = load_output_directory()
+            results.mkdir(parents=True, exist_ok=True)
             os.startfile(str(results))
 
 
