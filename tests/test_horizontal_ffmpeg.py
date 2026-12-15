@@ -48,6 +48,11 @@ def main():
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)
         ])
 
+        analysis_log = []
+        movement = _leer_video(source, 50.0, analysis_log.append)
+        assert len(movement) == 50, "El análisis visual debe devolver una muestra por segundo"
+        assert analysis_log and "NVDEC" in analysis_log[0], "El análisis debe intentar usar el decodificador NVIDIA"
+
         # Stress test: 500 cortes independientes en una grabación de 50 s.
         # Cada intervalo conserva un fotograma a 25 fps aproximadamente y
         # ambas pistas de audio deben mantener el mismo montaje temporal.
