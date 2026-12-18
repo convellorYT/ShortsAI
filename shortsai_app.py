@@ -1015,7 +1015,8 @@ class ShortsAIApp:
             self.log(f"Carpeta de resultados: {workdir}")
             self.log(f"Registro completo: {self.log_file}")
             self.log(f"Perfil: {settings['profile']} | Cámara: {settings['layout']} | Subtítulos: {settings['subtitles']}")
-            if settings.get("local_ai", True):
+            mode = settings.get("mode", "Shorts verticales")
+            if settings.get("local_ai", True) and mode != "Limpiar silencios del directo":
                 check_local_ai()
                 self.log("La selección semántica local está activa; no se analizará cada segundo del vídeo.")
             duration, width, height = probe_video(video)
@@ -1025,7 +1026,6 @@ class ShortsAIApp:
                     "El diseño con webcam requiere la captura 2560x1440 con webcam en la zona superior izquierda "
                     "y gameplay a la derecha. Para un vlog u otro vídeo, selecciona 'Sin webcam'."
                 )
-            mode = settings.get("mode", "Shorts verticales")
             if mode == "Limpiar silencios del directo":
                 silencios = detectar_silencios(video, duration, self.log, float(settings["silence_db"]), float(settings["silence_min"]))
                 tramos = intervalos_conservados(duration, silencios, float(settings["silence_padding"]))
