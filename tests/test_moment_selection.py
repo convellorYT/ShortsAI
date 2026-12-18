@@ -47,6 +47,11 @@ class MomentSelectionTests(unittest.TestCase):
         self.assertGreater(story_score["content_word_count"], 4)
 
 
+    def test_audio_visual_activity_alone_cannot_create_clips(self):
+        signals = {"visual": [0.8] * 180, "audio": [0.9] * 180}
+        with self.assertRaisesRegex(RuntimeError, "no generará clips basándose solo en ruido"):
+            select_clips([], 180.0, "Gameplay", "15–30 s", "3", lambda _: None, signals)
+
     def test_short_utterance_cannot_qualify_a_long_silent_window(self):
         few_words = make_words("mira eso vaya", start=4.0, step=0.1)
         self.assertIsNone(score_window(few_words, 0.0, 24.0, "Gameplay"))

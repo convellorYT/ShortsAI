@@ -15,7 +15,9 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Los subtítulos ASS conservan su estilo en un archivo lateral para reproductores compatibles. El SRT se puede exportar opcionalmente para importarlo como pista de captions en Premiere; el SRT no conserva los estilos ASS.
 - La edición horizontal prioriza decodificación NVDEC y codificación NVENC en la GPU. NVENC usa QP constante 18, P5, ajuste HQ, multipaso a resolución completa, perfil High, AQ espacial, lookahead desactivado, dos B-frames y GOP de dos segundos. Si NVDEC no funciona con el archivo, reintenta con decodificación por CPU y NVENC; si falla NVENC, usa x264.
 - La opción **Render rápido** mantiene QP 18 y usa NVENC P4 sin multipaso. Puede reducir el tiempo de codificación a cambio de archivos más grandes; el perfil P5 sigue siendo el predeterminado.
-- Selección compartida por Shorts y horizontal: puntúa vocabulario con contenido, variedad, expresividad y cierre de frase; usa movimiento visual y energía sostenida como apoyo, evita picos aislados y temas repetidos.
+- Selección semántica local opcional para Shorts y mejores momentos horizontales mediante Ollama y Qwen2.5-VL 7B. Evalúa la transcripción y un fotograma por candidato, conserva solo candidatos con nota mínima 7/10 y evita analizar cada segundo del vídeo.
+- Si la casilla de IA local se desactiva, el selector heurístico puntúa vocabulario, variedad, expresividad y señales de audio/imagen. Cuando no reconoce voz, la aplicación se detiene con un error claro en vez de inventar clips basados solo en ruido o movimiento.
+- Para usar la IA local, instala Ollama para Windows y ejecuta `ollama pull qwen2.5vl:7b` (descarga aproximada de 6 GB). El modelo se ejecuta en el equipo y ShortsAI no envía vídeo ni transcripciones a Internet.
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Carpeta de resultados configurable desde **Guardar resultados en**; la selección se recuerda y se aplica a vídeos, clips y registros. En el ejecutable, la preferencia vive en los datos de usuario y se mantiene al actualizar.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
@@ -47,9 +49,9 @@ La primera actualización requiere conexión a Internet. Mantén ShortsAI cerrad
 
 ShortsAI combina la transcripción y sus marcas de tiempo con actividad visual muestreada a 1 fps con NVDEC cuando está disponible y energía de audio por bloques de medio segundo. El texto se puntúa por cantidad y variedad de palabras con contenido, expresiones relevantes para el perfil y cierres de frase; la energía continua y el movimiento ayudan a priorizar, pero un pico aislado no basta. En OBS multipista se analiza la pista 2 (micrófono), igual que la transcripción; si no existe, se prueba la primera pista. Ambos modos de clips usan el mismo selector y se descartan ventanas solapadas o casi duplicadas por vocabulario.
 
-**Limitación importante:** esta versión usa puntuación heurística, no un modelo que comprenda el significado completo del vídeo. No puede afirmar que una escena contenga un choque, una eliminación, una broma o una reacción, ni valorar si un momento es interesante para una audiencia. Las señales nuevas reducen selecciones por ruido, frases poco informativas y repeticiones, pero la selección semántica real requiere un modelo de vídeo/audio adicional.
+**Limitación importante:** la selección semántica local requiere que Ollama esté instalado y el modelo descargado. Qwen2.5-VL 7B evalúa transcripción y un fotograma representativo de cada candidato; puede equivocarse y no procesa cada fotograma del vídeo. Con la casilla desactivada, queda el selector heurístico.
 
-## Modos de edición horizontal (0.6.27)
+## Modos de edición horizontal (0.6.28)
 
 - **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.

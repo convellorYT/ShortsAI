@@ -3,6 +3,7 @@
 
 import os
 import json
+import base64
 import hashlib
 import math
 import tempfile
@@ -265,12 +266,12 @@ def score_window(words, start, end, profile):
 
 def select_clips(transcript, video_duration, profile, duration_mode, clip_count, log_callback, senales=None):
     words = flatten_words(transcript)
-    if len(words) < 3 and not senales:
-        raise RuntimeError(
-            "No hay suficientes palabras ni señales audiovisuales para seleccionar momentos."
-        )
     if len(words) < 3:
-        log_callback("Hay poca voz reconocida: se priorizarán las señales de imagen y audio.")
+        raise RuntimeError(
+            "Whisper no reconoció voz suficiente para encontrar momentos. "
+            "ShortsAI no generará clips basándose solo en ruido o movimiento. "
+            "Comprueba la pista de micrófono y el idioma del vídeo."
+        )
     if duration_mode == "15–30 s":
         min_len, max_len, preferred = 15.0, 30.0, 24.0
     elif duration_mode == "30–60 s":
@@ -297,12 +298,6 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
     for index, start in enumerate(starts, 1):
         end = min(video_duration, start + window_len)
         candidate = score_window(words, start, end, profile)
-        # Si la grabación sí tiene voz, no rellenar los huecos sin transcripción
-        # con ventanas elegidas solo por movimiento o ruido.
-        if candidate is None and senales and len(words) == 0:
-            candidate = {"start": round(start, 3), "end": round(end, 3),
-                         "duration": round(end - start, 3), "score": 0.0,
-                         "text": "", "word_count": 0}
         if candidate:
             # Leve preferencia por duración cercana a la duración objetivo.
             candidate["score"] = round(candidate["score"] - abs((end-start)-preferred) * 0.08, 3)
@@ -347,6 +342,133 @@ def select_clips(transcript, video_duration, profile, duration_mode, clip_count,
         log_callback(f"Solo he encontrado {len(chosen)} momentos con suficiente voz; se omiten ventanas silenciosas.")
     log_callback(f"Momentos seleccionados: {len(chosen)}")
     return chosen
+
+
+def check_local_ai(model_name="qwen2.5vl:7b"):
+    """Comprueba que Ollama está activo y que el modelo local está instalado."""
+    request = urllib.request.Request("http://127.0.0.1:11434/api/tags")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(
+            "No está disponible Ollama. Instala Ollama para Windows, ábrelo y descarga "
+            "el modelo con «ollama pull qwen2.5vl:7b». ShortsAI usa el modelo local "
+            "en la RTX; no envía el vídeo a Internet."
+        ) from exc
+    installed = {item.get("name", "") for item in data.get("models", [])}
+    if model_name not in installed:
+        raise RuntimeError(
+            f"Falta el modelo local {model_name}. Abre Ollama y ejecuta "
+            f"«ollama pull {model_name}» (descarga aproximada de 6 GB)."
+        )
+
+
+def _candidate_frame(video, second):
+    """Extrae un fotograma pequeño para dar contexto visual al modelo local."""
+    command = [
+        ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, second):.3f}",
+        "-i", str(video), "-frames:v", "1", "-vf",
+        "scale=512:288:force_original_aspect_ratio=decrease",
+        "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=30)
+        if result.returncode == 0 and result.stdout:
+            return base64.b64encode(result.stdout).decode("ascii")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def rank_candidates_with_local_ai(candidates, video, output_count, log_callback, model_name="qwen2.5vl:7b"):
+    """Pide a Ollama que evalúe contexto narrativo y visual de candidatos."""
+    check_local_ai(model_name)
+    ranked = []
+    batch_size = 8
+    for offset in range(0, len(candidates), batch_size):
+        batch = candidates[offset:offset + batch_size]
+        messages = [{
+            "role": "system",
+            "content": (
+                "Eres editor de vídeo y debes detectar momentos que merezcan un clip. "
+                "Puntúa cada candidato de 0 a 10 por interés real y contexto completo. "
+                "Premia una reacción, giro, logro, error llamativo, broma o explicación "
+                "útil que se entienda por sí sola. Penaliza charla rutinaria, relleno, "
+                "inventario, desplazamientos, pantallas quietas y frases sin desenlace. "
+                "No confundas hablar mucho, moverse o una palabra llamativa con un buen momento. "
+                "Usa el texto y los fotogramas; no inventes sucesos que no aparezcan."
+            )
+        }]
+        for local_index, item in enumerate(batch, 1):
+            global_index = offset + local_index
+            midpoint = (float(item["start"]) + float(item["end"])) / 2
+            image_data = _candidate_frame(video, midpoint)
+            message = {
+                "role": "user",
+                "content": (
+                    f"Candidato {global_index}. Tiempo {item['start']:.1f} a {item['end']:.1f} s. "
+                    f"Transcripción: {item.get('text', '')[:1200]}"
+                )
+            }
+            if image_data:
+                message["images"] = [image_data]
+            messages.append(message)
+        ids = list(range(offset + 1, offset + len(batch) + 1))
+        messages.append({
+            "role": "user",
+            "content": (
+                "Evalúa los candidatos numerados " + ", ".join(map(str, ids)) +
+                ". Devuelve únicamente JSON con esta forma: "
+                '{"items":[{"id":1,"score":0,"reason":"motivo breve"}]}. '
+                "Incluye cada id una sola vez y usa score entero de 0 a 10."
+            )
+        })
+        payload = json.dumps({
+            "model": model_name, "messages": messages, "stream": False,
+            "format": "json", "options": {"temperature": 0.1}
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            "http://127.0.0.1:11434/api/chat", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST"
+        )
+        log_callback(f"IA local: evaluando candidatos {offset + 1}–{offset + len(batch)} de {len(candidates)}...")
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            answer = json.loads(result.get("message", {}).get("content", "{}"))
+        except Exception as exc:
+            raise RuntimeError(f"Ollama no pudo evaluar los candidatos: {exc}") from exc
+        for item in answer.get("items", []):
+            try:
+                index = int(item["id"]) - 1
+                score = max(0, min(10, int(item["score"])))
+                if offset <= index < offset + len(batch):
+                    candidate = dict(candidates[index])
+                    candidate["heuristic_score"] = candidate.get("score", 0)
+                    candidate["ai_score"] = score
+                    candidate["score"] = score
+                    candidate["ai_reason"] = str(item.get("reason", ""))[:300]
+                    ranked.append(candidate)
+            except (KeyError, TypeError, ValueError):
+                continue
+    ranked.sort(key=lambda item: item.get("ai_score", 0), reverse=True)
+    threshold = 7
+    ranked = [item for item in ranked if item.get("ai_score", 0) >= threshold]
+    if output_count != "Todos los buenos":
+        ranked = ranked[:int(output_count)]
+    for item in ranked:
+        log_callback(
+            f"IA local puntuación {item['ai_score']}/10: "
+            f"{item.get('ai_reason', '')} | {item.get('text', '')[:180]}"
+        )
+    if not ranked:
+        raise RuntimeError(
+            "La IA local no encontró momentos suficientemente interesantes "
+            "(puntuación mínima 7/10). No se crearán clips de relleno."
+        )
+    log_callback(f"IA local seleccionó {len(ranked)} momentos con puntuación mínima 7/10.")
+    return ranked
 
 
 def ass_time(seconds):
@@ -513,6 +635,7 @@ class ShortsAIApp:
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
+        self.local_ai_var = tk.BooleanVar(value=True)
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
@@ -581,6 +704,13 @@ class ShortsAIApp:
         ttk.Label(output_row, text="Guardar resultados en:").pack(side="left")
         ttk.Entry(output_row, textvariable=self.output_dir_var, state="readonly").pack(side="left", fill="x", expand=True, padx=(8, 8))
         ttk.Button(output_row, text="Cambiar...", command=self.choose_output_dir).pack(side="left")
+        ai_row = ttk.Frame(source)
+        ai_row.pack(fill="x", pady=(8, 0))
+        ttk.Checkbutton(
+            ai_row, text="Elegir momentos con IA local (Ollama + Qwen2.5-VL 7B, descarga aprox. 6 GB)",
+            variable=self.local_ai_var
+        ).pack(side="left")
+        ttk.Button(ai_row, text="Instalar Ollama...", command=lambda: webbrowser.open("https://ollama.com/download/windows")).pack(side="right")
 
         self.notebook = ttk.Notebook(main)
         self.notebook.pack(fill="x", expand=False)
@@ -866,6 +996,7 @@ class ShortsAIApp:
             "horizontal_srt": self.horizontal_srt_var.get(),
             "horizontal_fast": self.horizontal_fast_var.get(),
             "output_dir": str(output_dir),
+            "local_ai": self.local_ai_var.get(),
         }
         threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
 
@@ -886,6 +1017,10 @@ class ShortsAIApp:
             self.log(f"Carpeta de resultados: {workdir}")
             self.log(f"Registro completo: {self.log_file}")
             self.log(f"Perfil: {settings['profile']} | Cámara: {settings['layout']} | Subtítulos: {settings['subtitles']}")
+            mode = settings.get("mode", "Shorts verticales")
+            if settings.get("local_ai", True) and mode != "Limpiar silencios del directo":
+                check_local_ai()
+                self.log("La selección semántica local está activa; no se analizará cada segundo del vídeo.")
             duration, width, height = probe_video(video)
             self.log(f"Duración original: {duration/60:.2f} minutos | Resolución: {width}x{height}")
             if settings["layout"] in ("Webcam arriba", "Webcam abajo") and (width < GAME_X + GAME_W or height < GAME_Y + GAME_H):
@@ -893,7 +1028,6 @@ class ShortsAIApp:
                     "El diseño con webcam requiere la captura 2560x1440 con webcam en la zona superior izquierda "
                     "y gameplay a la derecha. Para un vlog u otro vídeo, selecciona 'Sin webcam'."
                 )
-            mode = settings.get("mode", "Shorts verticales")
             if mode == "Limpiar silencios del directo":
                 silencios = detectar_silencios(video, duration, self.log, float(settings["silence_db"]), float(settings["silence_min"]))
                 tramos = intervalos_conservados(duration, silencios, float(settings["silence_padding"]))
@@ -914,9 +1048,26 @@ class ShortsAIApp:
                 return
 
             transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
-            senales = analizar_senales(video, duration, workdir, self.log, audio_stream_index=1)
             cantidad = "Todos los buenos" if mode == "Mejores momentos horizontales" else settings["count"]
-            candidates = select_clips(transcript, duration, settings["profile"], settings["duration"], cantidad, self.log, senales)
+            if settings.get("local_ai", True):
+                if mode == "Mejores momentos horizontales":
+                    pool_count = str(min(150, max(30, int(settings["target_minutes"]) * 3)))
+                else:
+                    requested = 60 if cantidad == "Todos los buenos" else int(cantidad)
+                    pool_count = str(max(20, requested * 5))
+                candidates = select_clips(
+                    transcript, duration, settings["profile"], settings["duration"],
+                    pool_count, self.log, None
+                )
+                candidates = rank_candidates_with_local_ai(
+                    candidates, video, cantidad, self.log
+                )
+            else:
+                senales = analizar_senales(video, duration, workdir, self.log, audio_stream_index=1)
+                candidates = select_clips(
+                    transcript, duration, settings["profile"], settings["duration"],
+                    cantidad, self.log, senales
+                )
             if mode == "Mejores momentos horizontales":
                 candidates = recortar_a_duracion(candidates, int(settings["target_minutes"]) * 60)
                 if settings["horizontal_choice"] == "Elegir manualmente":
