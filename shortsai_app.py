@@ -445,7 +445,9 @@ def rank_candidates_with_local_ai(candidates, video, output_count, log_callback,
                 score = max(0, min(10, int(item["score"])))
                 if offset <= index < offset + len(batch):
                     candidate = dict(candidates[index])
+                    candidate["heuristic_score"] = candidate.get("score", 0)
                     candidate["ai_score"] = score
+                    candidate["score"] = score
                     candidate["ai_reason"] = str(item.get("reason", ""))[:300]
                     ranked.append(candidate)
             except (KeyError, TypeError, ValueError):
