@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from windows_updater import install_staged_update
+from windows_updater import finalize_successful_update, install_staged_update
 
 
 class WindowsUpdaterTests(unittest.TestCase):
@@ -44,6 +44,27 @@ class WindowsUpdaterTests(unittest.TestCase):
         self.assertEqual((self.target / "ShortsAI.exe").read_text(encoding="utf-8"), "new app")
         self.assertEqual((self.target / "resultados" / "keep.txt").read_text(encoding="utf-8"), "user data")
         self.assertEqual((backup / "ShortsAI.exe").read_text(encoding="utf-8"), "old app")
+
+    def test_successful_startup_removes_old_and_current_backups(self):
+        backup = install_staged_update(self.target, self.stage, ["resultados"])
+        older = self.root / (self.target.name + ".backup-older")
+        older.mkdir()
+        (older / "old.txt").write_text("old", encoding="utf-8")
+        process = mock.Mock()
+        process.poll.return_value = None
+
+        self.assertTrue(finalize_successful_update(self.target, backup, process, startup_delay=0))
+        self.assertEqual(list(self.root.glob(self.target.name + ".backup-*")), [])
+
+    def test_failed_startup_restores_previous_installation(self):
+        backup = install_staged_update(self.target, self.stage, ["resultados"])
+        process = mock.Mock()
+        process.poll.return_value = 1
+
+        self.assertFalse(finalize_successful_update(self.target, backup, process, startup_delay=0))
+        self.assertEqual((self.target / "ShortsAI.exe").read_text(encoding="utf-8"), "old app")
+        self.assertEqual((self.target / "resultados" / "keep.txt").read_text(encoding="utf-8"), "user data")
+        self.assertFalse(backup.exists())
 
     def test_permanent_access_denial_leaves_original_install_untouched(self):
         with mock.patch("windows_updater.os.replace", side_effect=PermissionError(5, "Acceso denegado")), \

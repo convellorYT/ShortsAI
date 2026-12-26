@@ -131,6 +131,24 @@ def install_staged_update(target, stage, preserved):
     return backup
 
 
+def finalize_successful_update(target, backup, process, startup_delay=5):
+    """Retira las copias anteriores solo cuando la nueva aplicación sigue abierta."""
+    target, backup = Path(target).resolve(), Path(backup).resolve()
+    time.sleep(max(0, startup_delay))
+    if process.poll() is not None:
+        if target.exists():
+            shutil.rmtree(target)
+        rename_with_retry(backup, target)
+        return False
+
+    for old_backup in target.parent.glob(target.name + ".backup-*"):
+        try:
+            shutil.rmtree(old_backup)
+        except FileNotFoundError:
+            pass
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pid", type=int)
@@ -150,11 +168,21 @@ def main():
     preserved = [name for name in args.preserve.split(";") if name]
     backup = install_staged_update(target, stage, preserved)
 
-    subprocess.Popen([str(target / "ShortsAI.exe")], cwd=str(target), close_fds=True)
-    # Mantener únicamente la copia de seguridad más reciente.
-    for old_backup in target.parent.glob(target.name + ".backup-*"):
-        if old_backup != backup:
-            shutil.rmtree(old_backup, ignore_errors=True)
+    try:
+        new_process = subprocess.Popen([str(target / "ShortsAI.exe")], cwd=str(target), close_fds=True)
+    except Exception:
+        if target.exists():
+            shutil.rmtree(target)
+        rename_with_retry(backup, target)
+        raise
+    if not finalize_successful_update(target, backup, new_process):
+        subprocess.Popen([str(target / "ShortsAI.exe")], cwd=str(target), close_fds=True)
+        show_message(
+            "Actualización revertida",
+            "La nueva versión no llegó a abrirse correctamente. Se restauró la instalación anterior."
+        )
+        schedule_cleanup(stage.parent)
+        return 1
     schedule_cleanup(stage.parent)
     return 0
 
