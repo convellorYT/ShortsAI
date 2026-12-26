@@ -54,7 +54,7 @@ class WindowsUpdaterTests(unittest.TestCase):
 
         removed = cleanup_update_backups(self.target)
 
-        self.assertEqual(set(removed), {old_one, old_two})
+        self.assertEqual({path.resolve() for path in removed}, {old_one.resolve(), old_two.resolve()})
         self.assertEqual(list(self.root.glob(self.target.name + ".backup-*")), [])
 
     def test_successful_startup_removes_old_and_current_backups(self):
