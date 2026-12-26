@@ -16,8 +16,13 @@ from pathlib import Path
 _DLL_HANDLES = []
 
 
-def _preparar_cuda(log, app_dir=None):
-    base = Path(app_dir) if app_dir else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent)
+def _rutas_cuda(app_dir=None, env=None, ollama_executable=None):
+    """Calcula directorios posibles para cuBLAS/CUDA, incluido el runtime de Ollama."""
+    env = env or os.environ
+    base = Path(app_dir) if app_dir else (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    )
     rutas = [
         base / "cuda-libs",
         Path(sys.prefix) / "Lib/site-packages/nvidia/cublas/bin",
@@ -26,6 +31,26 @@ def _preparar_cuda(log, app_dir=None):
         Path(sys.prefix) / "Lib/site-packages/nvidia/cuda_nvrtc/bin",
         Path(sys.prefix) / "Lib/site-packages/ctranslate2",
     ]
+    local_app_data = env.get("LOCALAPPDATA")
+    if local_app_data:
+        rutas.append(Path(local_app_data) / "Programs/Ollama/lib/ollama/cuda_v12")
+    program_files = env.get("ProgramFiles")
+    if program_files:
+        rutas.append(Path(program_files) / "Ollama/lib/ollama/cuda_v12")
+    if not ollama_executable:
+        import shutil
+        ollama_executable = shutil.which("ollama")
+    if ollama_executable:
+        ollama_dir = Path(ollama_executable).resolve().parent
+        rutas.extend([
+            ollama_dir / "lib/ollama/cuda_v12",
+            ollama_dir / "cuda_v12",
+        ])
+    return rutas
+
+
+def _preparar_cuda(log, app_dir=None):
+    rutas = _rutas_cuda(app_dir=app_dir)
     for ruta in rutas:
         if ruta.is_dir():
             os.environ["PATH"] = str(ruta) + os.pathsep + os.environ.get("PATH", "")

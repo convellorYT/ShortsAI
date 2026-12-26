@@ -51,7 +51,7 @@ ShortsAI combina la transcripción y sus marcas de tiempo con actividad visual m
 
 **Limitación importante:** la selección semántica local requiere que Ollama esté instalado y el modelo descargado. Qwen2.5-VL 7B evalúa transcripción y un fotograma representativo de cada candidato; puede equivocarse y no procesa cada fotograma del vídeo. Con la casilla desactivada, queda el selector heurístico.
 
-## Modos de edición horizontal (0.6.28)
+## Modos de edición horizontal (0.6.29)
 
 - **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.
@@ -69,7 +69,7 @@ ShortsAI dispone de una compilación portable para Windows x64 generada mediante
 3. Ejecuta `ShortsAI.exe`. No muevas el EXE fuera de la carpeta extraída: necesita los archivos de `_internal` y `ffmpeg`.
 4. Elige la carpeta de resultados en la ventana de ShortsAI; puedes seleccionar otra unidad para ahorrar espacio. La preferencia se mantiene al actualizar.
 
-La compilación intenta utilizar CUDA si el equipo tiene los controladores y bibliotecas compatibles. Si no puede inicializar CUDA, Faster-Whisper pasa a CPU en modo int8; la transcripción será más lenta. Esta distribución no incluye los controladores NVIDIA ni las bibliotecas CUDA/cuDNN.
+La compilación intenta utilizar CUDA si el equipo tiene un controlador NVIDIA compatible. En Windows, ShortsAI también busca cuBLAS 12 dentro de Ollama (si está instalado) para acelerar Faster-Whisper. Si no encuentra cuBLAS, pasa a CPU en modo int8 y la transcripción será más lenta.
 
 En la versión ejecutable, pulsa **Actualizar ShortsAI** dentro de la aplicación. ShortsAI comprueba la última publicación, descarga el paquete y su checksum SHA-256, verifica la descarga y prepara la instalación. Después se cierra, un asistente externo sustituye la carpeta de la aplicación, conserva `resultados`, `backups`, `config_subtitulos.json`, `config_salida.json`, `modelos` y `cuda-libs`, y vuelve a abrir ShortsAI. Se conserva una copia de seguridad de la carpeta anterior por si fuera necesario recuperar archivos. No tienes que descargar ni sustituir ZIP manualmente.
 
