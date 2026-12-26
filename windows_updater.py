@@ -138,11 +138,9 @@ def cleanup_update_backups(target):
     for backup in target.parent.glob(target.name + ".backup-*"):
         if not backup.is_dir():
             continue
-        try:
-            shutil.rmtree(backup)
+        shutil.rmtree(backup, ignore_errors=True)
+        if not backup.exists():
             removed.append(backup)
-        except FileNotFoundError:
-            pass
     return removed
 
 
@@ -156,11 +154,7 @@ def finalize_successful_update(target, backup, process, startup_delay=5):
         rename_with_retry(backup, target)
         return False
 
-    for old_backup in target.parent.glob(target.name + ".backup-*"):
-        try:
-            shutil.rmtree(old_backup)
-        except FileNotFoundError:
-            pass
+    cleanup_update_backups(target)
     return True
 
 
