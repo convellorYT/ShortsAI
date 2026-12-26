@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analisis_multimodal import puntuacion_ventana
+from transcribir import _rutas_cuda
 from shortsai_app import load_output_directory, save_output_directory, score_window, select_clips
 
 
@@ -18,6 +19,18 @@ def make_words(text, start=0.0, step=0.5):
 
 
 class MomentSelectionTests(unittest.TestCase):
+    def test_cuda_paths_include_ollama_runtime(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            local_app_data = Path(temporary) / "LocalAppData"
+            expected = local_app_data / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12"
+            expected.mkdir(parents=True)
+            paths = _rutas_cuda(
+                app_dir=Path(temporary) / "ShortsAI",
+                env={"LOCALAPPDATA": str(local_app_data)},
+                ollama_executable=""
+            )
+            self.assertIn(expected, paths)
+
     def test_selected_output_directory_is_created_and_persisted(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
