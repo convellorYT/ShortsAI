@@ -28,6 +28,7 @@ from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
 from subtitle_editor import open_editor, load_settings
 from edicion_horizontal import detectar_silencios, intervalos_conservados, renderizar_intervalos, recortar_a_duracion, formatear_tiempo, exportar_srt
+from windows_updater import cleanup_update_backups
 
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 # Los resultados de la versión portable se guardan en una ruta corta y escribible.
@@ -877,11 +878,8 @@ class ShortsAIApp:
             assets = {item.get("name"): item for item in release.get("assets", [])}
             zip_asset = assets.get("ShortsAI-Windows-x64.zip")
             hash_asset = assets.get("ShortsAI-Windows-x64.zip.sha256")
-            helper = APP_DIR / "ShortsAIUpdater.exe"
             if not zip_asset or not hash_asset:
                 raise RuntimeError("La publicación no incluye el paquete y su checksum de seguridad.")
-            if not helper.is_file():
-                raise RuntimeError("Falta ShortsAIUpdater.exe. Instala la última versión completa de ShortsAI.")
 
             temp_root = Path(tempfile.mkdtemp(prefix="ShortsAI_update_"))
             zip_path = temp_root / "ShortsAI-Windows-x64.zip"
@@ -912,15 +910,16 @@ class ShortsAIApp:
                 archive.extractall(stage)
             if not (stage / "ShortsAI.exe").is_file() or not (stage / "_internal").is_dir():
                 raise RuntimeError("El ZIP descargado no tiene la estructura esperada.")
+            staged_helper = stage / "ShortsAIUpdater.exe"
+            if not staged_helper.is_file():
+                raise RuntimeError("El ZIP no incluye el actualizador compatible.")
 
-            helper_copy = temp_root / "ShortsAIUpdater.exe"
-            shutil.copy2(helper, helper_copy)
             command = [
-                str(helper_copy), "--pid", str(os.getpid()),
+                str(staged_helper), "--pid", str(os.getpid()),
                 "--target", str(APP_DIR), "--stage", str(stage),
                 "--preserve", "resultados;backups;config_subtitulos.json;modelos;cuda-libs"
             ]
-            subprocess.Popen(command, cwd=str(temp_root), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            subprocess.Popen(command, cwd=str(stage), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.root.after(0, self._begin_update_restart)
         except Exception as exc:
             if temp_root is not None:
@@ -1194,6 +1193,10 @@ def main():
     except tk.TclError:
         pass
     ShortsAIApp(root)
+    if getattr(sys, "frozen", False):
+        # Limpia el respaldo restante incluso si la aplicación antigua lanzó
+        # el helper anterior durante la primera actualización a esta versión.
+        root.after(8000, lambda: cleanup_update_backups(APP_DIR))
     root.mainloop()
 
 
