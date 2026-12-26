@@ -51,7 +51,7 @@ ShortsAI combina la transcripción y sus marcas de tiempo con actividad visual m
 
 **Limitación importante:** la selección semántica local requiere que Ollama esté instalado y el modelo descargado. Qwen2.5-VL 7B evalúa transcripción y un fotograma representativo de cada candidato; puede equivocarse y no procesa cada fotograma del vídeo. Con la casilla desactivada, queda el selector heurístico.
 
-## Modos de edición horizontal (0.6.30)
+## Modos de edición horizontal (0.6.31)
 
 - **Limpiar silencios del directo:** detecta tramos de silencio mediante FFmpeg `silencedetect`, conserva un margen configurable y concatena los tramos restantes manteniendo el vídeo en horizontal. Puede volver a transcribir el resultado y crear archivos ASS con estilo y SRT para Premiere, sincronizados con los cortes.
 - **Mejores momentos horizontales:** puntúa ventanas de la grabación completa y las une en un único vídeo horizontal. Permite indicar una duración objetivo de 5, 10, 15, 20, 30, 45 o 60 minutos.

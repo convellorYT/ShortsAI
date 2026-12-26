@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from windows_updater import finalize_successful_update, install_staged_update
+from windows_updater import cleanup_update_backups, finalize_successful_update, install_staged_update
 
 
 class WindowsUpdaterTests(unittest.TestCase):
@@ -44,6 +44,18 @@ class WindowsUpdaterTests(unittest.TestCase):
         self.assertEqual((self.target / "ShortsAI.exe").read_text(encoding="utf-8"), "new app")
         self.assertEqual((self.target / "resultados" / "keep.txt").read_text(encoding="utf-8"), "user data")
         self.assertEqual((backup / "ShortsAI.exe").read_text(encoding="utf-8"), "old app")
+
+    def test_startup_cleanup_removes_backup_directories(self):
+        old_one = self.root / (self.target.name + ".backup-one")
+        old_two = self.root / (self.target.name + ".backup-two")
+        old_one.mkdir()
+        old_two.mkdir()
+        (old_one / "large-file.dat").write_text("old", encoding="utf-8")
+
+        removed = cleanup_update_backups(self.target)
+
+        self.assertEqual({path.resolve() for path in removed}, {old_one.resolve(), old_two.resolve()})
+        self.assertEqual(list(self.root.glob(self.target.name + ".backup-*")), [])
 
     def test_successful_startup_removes_old_and_current_backups(self):
         backup = install_staged_update(self.target, self.stage, ["resultados"])

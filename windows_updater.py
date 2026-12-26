@@ -131,6 +131,19 @@ def install_staged_update(target, stage, preserved):
     return backup
 
 
+def cleanup_update_backups(target):
+    """Elimina los respaldos de versiones instaladas junto a esta carpeta."""
+    target = Path(target).resolve()
+    removed = []
+    for backup in target.parent.glob(target.name + ".backup-*"):
+        if not backup.is_dir():
+            continue
+        shutil.rmtree(backup, ignore_errors=True)
+        if not backup.exists():
+            removed.append(backup)
+    return removed
+
+
 def finalize_successful_update(target, backup, process, startup_delay=5):
     """Retira las copias anteriores solo cuando la nueva aplicación sigue abierta."""
     target, backup = Path(target).resolve(), Path(backup).resolve()
@@ -141,11 +154,7 @@ def finalize_successful_update(target, backup, process, startup_delay=5):
         rename_with_retry(backup, target)
         return False
 
-    for old_backup in target.parent.glob(target.name + ".backup-*"):
-        try:
-            shutil.rmtree(old_backup)
-        except FileNotFoundError:
-            pass
+    cleanup_update_backups(target)
     return True
 
 
