@@ -1290,6 +1290,9 @@ class ShortsAIApp:
         threading.Thread(target=self.worker, args=(source, settings), daemon=True).start()
     def worker(self, video, settings):
         try:
+            if isinstance(video, (list, tuple)):
+                self.worker_multiple(video, settings)
+                return
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_root = Path(settings.get("output_dir") or RESULTS_DIR).expanduser()
             output_root.mkdir(parents=True, exist_ok=True)
@@ -1394,6 +1397,68 @@ class ShortsAIApp:
             self.log("ERROR: " + error_text)
             self.events.put(("error", error_text))
 
+    def worker_multiple(self, videos, settings):
+        """Ordena varias fuentes, monta una secuencia y exporta el formato elegido."""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_root = Path(settings.get("output_dir") or RESULTS_DIR).expanduser()
+        workdir = output_root / f"proyecto_clips_{stamp}"
+        workdir.mkdir(parents=True, exist_ok=True)
+        self.log_file = workdir / "registro_proceso.txt"
+        self.log_file.write_text(
+            f"Proyecto de clips ShortsAI\nInicio: {datetime.now().isoformat(timespec='seconds')}\n\n",
+            encoding="utf-8"
+        )
+        self.log(f"Proyecto con {len(videos)} clips.")
+        self.log(f"Registro completo: {self.log_file}")
+        records = ordenar_clips(
+            videos, workdir / "analisis_clips", self.log,
+            use_ai=settings.get("local_ai", True)
+        )
+        order_file = workdir / "orden_propuesto.json"
+        order_file.write_text(
+            json.dumps([
+                {"position": index, "file": item["path"], "duration": item["duration"],
+                 "reason": item.get("reason", "")} 
+                for index, item in enumerate(records, 1)
+            ], ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        self.log(f"Orden guardado para revisión: {order_file}")
+        base_output = workdir / "montaje_base.mp4"
+        self.progress_total = sum(item["duration"] for item in records)
+        self.progress_started = time.monotonic()
+        self.events.put(("progress", (0.0, 0.0)))
+        montar_clips(
+            [item["path"] for item in records], base_output, self.log,
+            fast_mode=settings.get("horizontal_fast", False)
+        )
+
+        if settings.get("mode") == "multi_shorts":
+            self.log("Orden terminado. Buscando ahora los mejores momentos para Shorts independientes.")
+            short_settings = dict(settings)
+            short_settings["mode"] = "Shorts verticales"
+            short_settings["output_dir"] = str(workdir / "shorts")
+            self.worker(base_output, short_settings)
+            return
+
+        output = workdir / "montaje_automatico.mp4"
+        if settings.get("subtitles") or settings.get("horizontal_srt"):
+            self.log("Transcribiendo el montaje para generar los subtítulos solicitados...")
+            transcript, _ = transcribir_video(
+                base_output, workdir / "transcripcion_montaje", self.log,
+                model_size="small", language="es", audio_stream_index=0,
+                ffmpeg_executable=ffmpeg_path()
+            )
+            finalizar_video_horizontal(
+                base_output, output, transcript, settings["subtitle_style"],
+                settings["subtitles"], settings["horizontal_srt"],
+                output.with_suffix(".ass"), self.log
+            )
+        else:
+            os.replace(base_output, output)
+        self.log("Montaje terminado.")
+        self.log(f"Vídeo final: {output}")
+        self.events.put(("done", str(workdir)))
     def _poll(self):
         try:
             while True:
