@@ -210,7 +210,7 @@ def ordenar_clips(videos, workdir, log=print, use_ai=True, model_name=MODEL_NAME
 
 
 def montar_clips(videos, destination, log=print, fast_mode=False, horizontal_output=True):
-    """Join varied source clips in a single MP4 using the first clip's canvas and FPS."""
+    """Join varied sources into a 16:9 MP4 or keep the source aspect for Shorts."""
     paths = [Path(item) for item in videos]
     if not 2 <= len(paths) <= MAX_SOURCE_CLIPS:
         raise ValueError(f"Selecciona entre 2 y {MAX_SOURCE_CLIPS} clips para montar.")
