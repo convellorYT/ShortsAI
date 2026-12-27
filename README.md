@@ -24,7 +24,7 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 
 ## Interfaz de escritorio
 
-El espacio de edición incluye una barra lateral, marca vectorial propia, tarjetas de formato y controles agrupados por proyecto. Los ajustes cambian entre Shorts verticales y vídeo horizontal; el tema se implementa con Tkinter/ttk sin dependencias externas.
+El espacio de edición organiza biblioteca de medios, formato, controles y registro de exportación en paneles separados. Una marca vectorial de ShortsAI aparece en la ventana y en la barra de tareas; PyInstaller incrusta la misma identidad en ShortsAI.exe. El icono se genera con Python estándar, sin recursos gráficos ni dependencias externas.
 
 ## Requisitos
 
