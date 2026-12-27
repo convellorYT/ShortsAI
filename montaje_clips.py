@@ -79,7 +79,7 @@ def _probe(path):
         "width": width,
         "height": height,
         "fps": fps if 1 <= fps <= 240 else 60.0,
-        "has_audio": any(item.get("codec_type") == "audio" for item in streams),
+        "audio_count": sum(1 for item in streams if item.get("codec_type") == "audio"),
     }
 
 
@@ -220,6 +220,8 @@ def montar_clips(videos, destination, log=print, fast_mode=False):
     fps = max(1, min(240, round(info[0]["fps"])))
     filters = []
     labels = []
+    audio_count = max(1, max(item["audio_count"] for item in info))
+    output_labels = ["[outv]"] + [f"[outa{track}]" for track in range(audio_count)]
     command = [ffmpeg_executable(), "-y", "-hide_banner", "-loglevel", "error"]
     for index, item in enumerate(info):
         command += ["-i", item["path"]]
@@ -230,21 +232,29 @@ def montar_clips(videos, destination, log=print, fast_mode=False):
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,"
             f"setsar=1,format=yuv420p[v{index}]"
         )
-        if item["has_audio"]:
-            filters.append(
-                f"[{index}:a:0]aresample=48000:async=1:first_pts=0,"
-                f"aformat=sample_fmts=fltp:channel_layouts=stereo,apad,"
-                f"atrim=duration={duration},asetpts=PTS-STARTPTS[a{index}]"
-            )
-        else:
-            filters.append(
-                f"anullsrc=r=48000:cl=stereo,atrim=duration={duration},"
-                f"asetpts=PTS-STARTPTS[a{index}]"
-            )
-        labels.extend((f"[v{index}]", f"[a{index}]"))
-    filters.append("".join(labels) + f"concat=n={len(info)}:v=1:a=1[outv][outa]")
-    command += ["-filter_complex", ";".join(filters),
-                "-map", "[outv]", "-map", "[outa]"]
+        clip_labels = [f"[v{index}]"]
+        for track in range(audio_count):
+            label = f"a{index}_{track}"
+            if track < item["audio_count"]:
+                filters.append(
+                    f"[{index}:a:{track}]aresample=48000:async=1:first_pts=0,"
+                    f"aformat=sample_fmts=fltp:channel_layouts=stereo,apad,"
+                    f"atrim=duration={duration},asetpts=PTS-STARTPTS[{label}]"
+                )
+            else:
+                filters.append(
+                    f"anullsrc=r=48000:cl=stereo,atrim=duration={duration},"
+                    f"asetpts=PTS-STARTPTS[{label}]"
+                )
+            clip_labels.append(f"[{label}]")
+        labels.extend(clip_labels)
+    filters.append(
+        "".join(labels) + f"concat=n={len(info)}:v=1:a={audio_count}"
+        + "".join(output_labels)
+    )
+    command += ["-filter_complex", ";".join(filters), "-map", "[outv]"]
+    for track in range(audio_count):
+        command += ["-map", f"[outa{track}]"]
     command_base = list(command) + ["-progress", "pipe:1", "-nostats"]
     audio_args = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destination)]
 
