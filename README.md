@@ -21,10 +21,18 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Carpeta de resultados configurable desde **Guardar resultados en**; la selección se recuerda y se aplica a vídeos, clips y registros. En el ejecutable, la preferencia vive en los datos de usuario y se mantiene al actualizar.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
+- Importación de varios vídeos en un mismo proyecto. Con IA local activa, analiza la transcripción y un fotograma de cada fuente, propone una secuencia y guarda el orden y los motivos en `orden_propuesto.json`.
+- Para varias fuentes se puede exportar un montaje horizontal único o generar Shorts independientes a partir del montaje ordenado. Sin IA local se conserva el orden en que se añadieron los archivos.
 
 ## Interfaz de escritorio
 
 El espacio de edición organiza biblioteca de medios, formato, controles y registro de exportación en paneles separados. Una marca vectorial de ShortsAI aparece en la ventana y en la barra de tareas; PyInstaller incrusta la misma identidad en ShortsAI.exe. El icono se genera con Python estándar, sin recursos gráficos ni dependencias externas.
+
+## Proyectos con varios clips (0.6.36)
+
+Añade entre 2 y 32 archivos de vídeo. Con la IA local activa, ShortsAI transcribe la voz de cada archivo, extrae un fotograma representativo y pide a Qwen2.5-VL que sugiera una secuencia. Guarda la secuencia y los motivos en `orden_propuesto.json`. Si desactivas la IA, usa el orden de la lista. El orden automático puede equivocarse; el JSON permite revisarlo.
+
+Puedes exportar un montaje horizontal único o Shorts independientes. El montaje usa una salida horizontal 16:9 (hasta 1440p), adapta las fuentes con bandas negras si hace falta, mantiene sincronizados los canales de audio y rellena con silencio los canales que falten. Para Shorts se conserva el formato de la primera fuente. Para los Shorts, el programa concatena el material ordenado y luego busca los mejores momentos con el selector de Shorts ya existente. Los cambios de plano se limitan a unir los clips: esta versión no añade transiciones ni corrección de color automática.
 
 ## Requisitos
 

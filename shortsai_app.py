@@ -24,6 +24,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from shortsai_icon import create_tk_icon
+from montaje_clips import ordenar_clips, montar_clips
 
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
@@ -639,6 +640,10 @@ class ShortsAIApp:
         self.root.iconphoto(True, self._app_icon)
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
+        self.input_files = []
+        self.multi_output_var = tk.StringVar(value="montage")
+        self.input_files = []
+        self.multi_output_var = tk.StringVar(value="montage")
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
         self.local_ai_var = tk.BooleanVar(value=True)
         self.profile_var = tk.StringVar(value="Automático")
@@ -845,19 +850,34 @@ class ShortsAIApp:
         source_card.pack(fill="x")
         source_icon = tk.Canvas(source_card, width=48, height=48, bg="#0b1325",
                                 highlightthickness=0, bd=0)
-        source_icon.pack(pady=(13, 4))
+        source_icon.pack(pady=(10, 3))
         source_icon.create_rectangle(9, 10, 39, 36, outline="#8b74ff", width=2)
         source_icon.create_polygon(20, 16, 20, 30, 31, 23, fill="#f3f5ff", outline="")
-        ttk.Label(source_card, text="Vídeo de origen").pack(pady=(0, 2))
-        ttk.Label(source_card, text="El procesamiento analiza el vídeo completo.",
+        ttk.Label(source_card, text="Material de entrada").pack(pady=(0, 2))
+        ttk.Label(source_card, text="Añade uno o varios clips para analizarlos y montarlos.",
                   style="Subtitle.TLabel", wraplength=260,
-                  justify="center").pack(padx=10, pady=(0, 12))
-        ttk.Button(source_card, text="Seleccionar vídeo",
-                   command=self.choose_video, style="Accent.TButton").pack(fill="x", padx=12, pady=(0, 12))
+                  justify="center").pack(padx=10, pady=(0, 9))
+        ttk.Button(source_card, text="Añadir vídeos…",
+                   command=self.choose_video, style="Accent.TButton").pack(fill="x", padx=12, pady=(0, 11))
 
-        ttk.Label(media, text="ARCHIVO SELECCIONADO", style="Eyebrow.TLabel").pack(anchor="w", pady=(16, 6))
-        ttk.Entry(media, textvariable=self.video_var, width=30).pack(fill="x")
-        ttk.Label(media, text="DESTINO", style="Eyebrow.TLabel").pack(anchor="w", pady=(16, 6))
+        ttk.Label(media, text="CLIPS DEL PROYECTO", style="Eyebrow.TLabel").pack(anchor="w", pady=(13, 5))
+        self.input_listbox = tk.Listbox(
+            media, height=5, selectmode=tk.EXTENDED, activestyle="none",
+            bg=self.colors["field"], fg=self.colors["text"],
+            selectbackground="#3b376b", selectforeground="#ffffff",
+            relief="flat", borderwidth=0, highlightthickness=1,
+            highlightbackground=self.colors["border"],
+            font=("Segoe UI", 9), exportselection=False
+        )
+        self.input_listbox.pack(fill="x")
+        input_buttons = ttk.Frame(media)
+        input_buttons.pack(fill="x", pady=(5, 0))
+        ttk.Button(input_buttons, text="Quitar", command=self.remove_selected_inputs).pack(side="left")
+        ttk.Button(input_buttons, text="Vaciar lista", command=self.clear_inputs).pack(side="right")
+        ttk.Label(media, text="Con IA local activa, ShortsAI propondrá el orden.",
+                  style="Subtitle.TLabel", wraplength=270).pack(anchor="w", pady=(6, 0))
+
+        ttk.Label(media, text="DESTINO", style="Eyebrow.TLabel").pack(anchor="w", pady=(13, 6))
         ttk.Entry(media, textvariable=self.output_dir_var,
                   state="readonly").pack(fill="x")
         ttk.Button(media, text="Elegir carpeta…", command=self.choose_output_dir).pack(fill="x", pady=(6, 0))
@@ -880,9 +900,9 @@ class ShortsAIApp:
         ttk.Label(edit_header, text="Selecciona una estación de trabajo",
                   style="Subtitle.TLabel").pack(side="right")
 
-        format_row = ttk.Frame(edit, style="App.TFrame")
-        format_row.pack(fill="x", pady=(0, 10))
-        vertical_card = ttk.LabelFrame(format_row, text="VERTICAL  ·  9:16", padding=10)
+        self.format_row = ttk.Frame(edit, style="App.TFrame")
+        self.format_row.pack(fill="x", pady=(0, 10))
+        vertical_card = ttk.LabelFrame(self.format_row, text="VERTICAL  ·  9:16", padding=10)
         vertical_card.pack(side="left", fill="both", expand=True, padx=(0, 5))
         ttk.Label(vertical_card, text="Shorts", font=("Segoe UI Semibold", 14)).pack(anchor="w")
         ttk.Label(vertical_card, text="Clips breves con encuadre y subtítulos.",
@@ -890,8 +910,19 @@ class ShortsAIApp:
         ttk.Radiobutton(vertical_card, text="Editar Shorts", variable=self.workflow_var,
                         value="Shorts verticales",
                         command=lambda: self._select_workflow("Shorts verticales")).pack(anchor="w")
-        horizontal_card = ttk.LabelFrame(format_row, text="HORIZONTAL  ·  16:9", padding=10)
+        horizontal_card = ttk.LabelFrame(self.format_row, text="HORIZONTAL  ·  16:9", padding=10)
         horizontal_card.pack(side="left", fill="both", expand=True, padx=(5, 0))
+        self.multi_output_panel = ttk.LabelFrame(edit, text="SI HAS AÑADIDO VARIOS CLIPS", padding=9)
+        ttk.Radiobutton(
+            self.multi_output_panel, text="Ordenarlos y unirlos en un vídeo horizontal",
+            variable=self.multi_output_var, value="montage",
+            command=self._update_multi_output_label
+        ).pack(anchor="w")
+        ttk.Radiobutton(
+            self.multi_output_panel, text="Ordenarlos y generar Shorts independientes",
+            variable=self.multi_output_var, value="shorts",
+            command=self._update_multi_output_label
+        ).pack(anchor="w")
         ttk.Label(horizontal_card, text="Vídeo principal",
                   font=("Segoe UI Semibold", 14)).pack(anchor="w")
         ttk.Label(horizontal_card, text="Limpia pausas o crea mejores momentos.",
@@ -900,9 +931,9 @@ class ShortsAIApp:
                         value="horizontal",
                         command=lambda: self._select_workflow("horizontal")).pack(anchor="w")
 
-        settings_title = ttk.Frame(edit, style="App.TFrame")
-        settings_title.pack(fill="x", pady=(1, 6))
-        ttk.Label(settings_title, text="CONTROLES DE EDICIÓN",
+        self.settings_title = ttk.Frame(edit, style="App.TFrame")
+        self.settings_title.pack(fill="x", pady=(1, 6))
+        ttk.Label(self.settings_title, text="CONTROLES DE EDICIÓN",
                   style="Eyebrow.TLabel").pack(side="left")
         self.options_host = ttk.Frame(edit, style="App.TFrame")
         self.options_host.pack(fill="both", expand=True)
@@ -1002,6 +1033,43 @@ class ShortsAIApp:
         self.log_box.pack(fill="x")
 
         self._select_workflow(self.workflow_var.get())
+        self._refresh_input_list()
+
+    def _refresh_input_list(self):
+        if not hasattr(self, "input_listbox"):
+            return
+        self.input_listbox.delete(0, tk.END)
+        for path in self.input_files:
+            self.input_listbox.insert(tk.END, Path(path).name)
+        if len(self.input_files) > 1:
+            self.format_row.pack_forget()
+            self.multi_output_panel.pack(fill="x", pady=(0, 10), before=self.settings_title)
+            self._update_multi_output_label()
+        else:
+            self.multi_output_panel.pack_forget()
+            if not self.format_row.winfo_manager():
+                self.format_row.pack(fill="x", pady=(0, 10), before=self.settings_title)
+            self._select_workflow(self.workflow_var.get())
+
+    def _update_multi_output_label(self):
+        if len(self.input_files) > 1:
+            label = ("MONTAR VÍDEO CON IA" if self.multi_output_var.get() == "montage"
+                     else "GENERAR SHORTS CON IA")
+            self.generate_button.configure(text=label)
+
+    def remove_selected_inputs(self):
+        selected = list(self.input_listbox.curselection())
+        if not selected:
+            return
+        for index in reversed(selected):
+            del self.input_files[index]
+        self.video_var.set(str(self.input_files[0]) if self.input_files else "")
+        self._refresh_input_list()
+
+    def clear_inputs(self):
+        self.input_files.clear()
+        self.video_var.set("")
+        self._refresh_input_list()
 
     def _select_workflow(self, workflow):
         self.workflow_var.set(workflow)
@@ -1147,9 +1215,25 @@ class ShortsAIApp:
         self.root.destroy()
 
     def choose_video(self):
-        path = filedialog.askopenfilename(title="Seleccionar vídeo", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm"), ("Todos los archivos", "*.*")])
-        if path:
-            self.video_var.set(path)
+        paths = filedialog.askopenfilenames(
+            title="Añadir clips al proyecto",
+            filetypes=[
+                ("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm *.m4v"),
+                ("Todos los archivos", "*.*"),
+            ],
+        )
+        if not paths:
+            return
+        known = {str(Path(item).resolve()).casefold() for item in self.input_files}
+        for item in paths:
+            candidate = Path(item).resolve()
+            if candidate.is_file() and str(candidate).casefold() not in known:
+                self.input_files.append(candidate)
+                known.add(str(candidate).casefold())
+        self.video_var.set(str(self.input_files[0]) if self.input_files else "")
+        self._refresh_input_list()
+        if self.input_files:
+            self.log(f"Clips en el proyecto: {len(self.input_files)}")
 
     def choose_output_dir(self):
         current = Path(self.output_dir_var.get()).expanduser()
@@ -1166,9 +1250,17 @@ class ShortsAIApp:
         self.log(f"Carpeta de resultados configurada: {saved}")
 
     def start(self):
-        video = Path(self.video_var.get().strip().strip('"'))
-        if not video.is_file():
-            messagebox.showerror("Vídeo no válido", "Selecciona un vídeo existente.")
+        paths = [Path(item) for item in self.input_files]
+        if not paths:
+            typed_path = Path(self.video_var.get().strip().strip(chr(34)))
+            if typed_path.is_file():
+                paths = [typed_path]
+        if not paths:
+            messagebox.showerror("Vídeo no válido", "Añade al menos un vídeo al proyecto.")
+            return
+        missing = [str(path) for path in paths if not path.is_file()]
+        if missing:
+            messagebox.showerror("Vídeo no válido", "No se encuentran estos archivos:\n" + "\n".join(missing[:8]))
             return
         try:
             ffmpeg_path()
@@ -1189,8 +1281,13 @@ class ShortsAIApp:
         self.progress_total = 0.0
         self.progress_started = None
         self.status_var.set("Preparando análisis...")
+        if len(paths) > 1:
+            selected_mode = "multi_montage" if self.multi_output_var.get() == "montage" else "multi_shorts"
+        else:
+            selected_mode = ("Shorts verticales" if self.workflow_var.get() == "Shorts verticales"
+                             else self.horizontal_mode_var.get())
         settings = {
-            "mode": ("Shorts verticales" if self.workflow_var.get() == "Shorts verticales" else self.horizontal_mode_var.get()), "horizontal_choice": self.horizontal_choice_var.get(),
+            "mode": selected_mode, "horizontal_choice": self.horizontal_choice_var.get(),
             "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
             "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
@@ -1201,10 +1298,13 @@ class ShortsAIApp:
             "output_dir": str(output_dir),
             "local_ai": self.local_ai_var.get(),
         }
-        threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
-
+        source = paths if len(paths) > 1 else paths[0]
+        threading.Thread(target=self.worker, args=(source, settings), daemon=True).start()
     def worker(self, video, settings):
         try:
+            if isinstance(video, (list, tuple)):
+                self.worker_multiple(video, settings)
+                return
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_root = Path(settings.get("output_dir") or RESULTS_DIR).expanduser()
             output_root.mkdir(parents=True, exist_ok=True)
@@ -1309,6 +1409,74 @@ class ShortsAIApp:
             self.log("ERROR: " + error_text)
             self.events.put(("error", error_text))
 
+    def worker_multiple(self, videos, settings):
+        """Ordena varias fuentes, monta una secuencia y exporta el formato elegido."""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_root = Path(settings.get("output_dir") or RESULTS_DIR).expanduser()
+        workdir = output_root / f"proyecto_clips_{stamp}"
+        workdir.mkdir(parents=True, exist_ok=True)
+        self.log_file = workdir / "registro_proceso.txt"
+        self.log_file.write_text(
+            f"Proyecto de clips ShortsAI\nInicio: {datetime.now().isoformat(timespec='seconds')}\n\n",
+            encoding="utf-8"
+        )
+        self.log(f"Proyecto con {len(videos)} clips.")
+        self.log(f"Registro completo: {self.log_file}")
+        records = ordenar_clips(
+            videos, workdir / "analisis_clips", self.log,
+            use_ai=settings.get("local_ai", True)
+        )
+        order_file = workdir / "orden_propuesto.json"
+        order_file.write_text(
+            json.dumps([
+                {"position": index, "file": item["path"], "duration": item["duration"],
+                 "reason": item.get("reason", "")} 
+                for index, item in enumerate(records, 1)
+            ], ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        self.log(f"Orden guardado para revisión: {order_file}")
+        base_output = workdir / "montaje_base.mp4"
+        self.progress_total = sum(item["duration"] for item in records)
+        self.progress_started = time.monotonic()
+        self.events.put(("progress", (0.0, 0.0)))
+        montar_clips(
+            [item["path"] for item in records], base_output, self.log,
+            fast_mode=settings.get("horizontal_fast", False),
+            horizontal_output=settings.get("mode") != "multi_shorts"
+        )
+
+        if settings.get("mode") == "multi_shorts":
+            self.log("Orden terminado. Buscando ahora los mejores momentos para Shorts independientes.")
+            short_settings = dict(settings)
+            short_settings["mode"] = "Shorts verticales"
+            short_settings["output_dir"] = str(workdir / "shorts")
+            if short_settings.get("layout") in ("Webcam arriba", "Webcam abajo"):
+                _, width, height = probe_video(base_output)
+                if width < GAME_X + GAME_W or height < GAME_Y + GAME_H:
+                    self.log("El material no tiene el encuadre 2560×1440 de webcam; se usará vídeo completo en vertical.")
+                    short_settings["layout"] = "Sin webcam"
+            self.worker(base_output, short_settings)
+            return
+
+        output = workdir / "montaje_automatico.mp4"
+        if settings.get("subtitles") or settings.get("horizontal_srt"):
+            self.log("Transcribiendo el montaje para generar los subtítulos solicitados...")
+            transcript, _ = transcribir_video(
+                base_output, workdir / "transcripcion_montaje", self.log,
+                model_size="small", language="es", audio_stream_index=1,
+                ffmpeg_executable=ffmpeg_path()
+            )
+            finalizar_video_horizontal(
+                base_output, output, transcript, settings["subtitle_style"],
+                settings["subtitles"], settings["horizontal_srt"],
+                output.with_suffix(".ass"), self.log
+            )
+        else:
+            os.replace(base_output, output)
+        self.log("Montaje terminado.")
+        self.log(f"Vídeo final: {output}")
+        self.events.put(("done", str(workdir)))
     def _poll(self):
         try:
             while True:
