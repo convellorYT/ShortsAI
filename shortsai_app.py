@@ -1439,7 +1439,8 @@ class ShortsAIApp:
         self.events.put(("progress", (0.0, 0.0)))
         montar_clips(
             [item["path"] for item in records], base_output, self.log,
-            fast_mode=settings.get("horizontal_fast", False)
+            fast_mode=settings.get("horizontal_fast", False),
+            horizontal_output=settings.get("mode") != "multi_shorts"
         )
 
         if settings.get("mode") == "multi_shorts":
