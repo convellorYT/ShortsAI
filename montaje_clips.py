@@ -124,6 +124,8 @@ def ordenar_clips(videos, workdir, log=print, use_ai=True, model_name=MODEL_NAME
     if len({str(path.resolve()).casefold() for path in paths}) != len(paths):
         raise ValueError("La lista contiene el mismo archivo más de una vez.")
 
+    if use_ai:
+        _check_model(model_name)
     records = []
     for index, path in enumerate(paths, 1):
         info = _probe(path)
@@ -150,7 +152,6 @@ def ordenar_clips(videos, workdir, log=print, use_ai=True, model_name=MODEL_NAME
         log("IA local desactivada: se conservará el orden en que añadiste los archivos.")
         return records
 
-    _check_model(model_name)
     messages = [{
         "role": "system",
         "content": (
@@ -244,23 +245,29 @@ def montar_clips(videos, destination, log=print, fast_mode=False):
     filters.append("".join(labels) + f"concat=n={len(info)}:v=1:a=1[outv][outa]")
     command += ["-filter_complex", ";".join(filters),
                 "-map", "[outv]", "-map", "[outa]"]
-    ffmpeg = command[0]
-    if _nvenc_disponible(ffmpeg):
-        command += _nvenc_video_args(fps, hardware_frames=False, fast_mode=fast_mode)
+    video_args = _nvenc_video_args(fps, hardware_frames=False, fast_mode=fast_mode)
+    audio_args = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destination)]
+    command_base = list(command)
+    nvenc_available = _nvenc_disponible(command[0])
+    if nvenc_available:
+        result = subprocess.run(
+            command_base + video_args + audio_args,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
+        )
+        if result.returncode:
+            log("NVENC falló en el montaje; reintentando con x264.")
+            result = subprocess.run(
+                command_base + ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                                "-pix_fmt", "yuv420p"] + audio_args,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
+            )
     else:
         log("NVENC no está disponible; el montaje se codificará con x264 en CPU.")
-        command += ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
-    command += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destination)]
-
-    log(f"Montando {len(paths)} clips en {width}×{height} a {fps} fps...")
-    result = subprocess.run(command, capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", timeout=None)
-    if result.returncode and "h264_nvenc" in " ".join(command):
-        log("NVENC falló en el montaje; reintentando con x264.")
-        command = [part for part in command if part not in _nvenc_video_args(fps, False, fast_mode)]
-        command += ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
-        result = subprocess.run(command, capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=None)
+        result = subprocess.run(
+            command_base + ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                            "-pix_fmt", "yuv420p"] + audio_args,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
+        )
     if result.returncode:
         raise RuntimeError("FFmpeg no pudo montar los clips: " + (result.stderr or "")[-1800:])
     destination = Path(destination)
