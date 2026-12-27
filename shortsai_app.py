@@ -1461,7 +1461,7 @@ class ShortsAIApp:
             self.log("Transcribiendo el montaje para generar los subtítulos solicitados...")
             transcript, _ = transcribir_video(
                 base_output, workdir / "transcripcion_montaje", self.log,
-                model_size="small", language="es", audio_stream_index=0,
+                model_size="small", language="es", audio_stream_index=1,
                 ffmpeg_executable=ffmpeg_path()
             )
             finalizar_video_horizontal(
