@@ -245,31 +245,40 @@ def montar_clips(videos, destination, log=print, fast_mode=False):
     filters.append("".join(labels) + f"concat=n={len(info)}:v=1:a=1[outv][outa]")
     command += ["-filter_complex", ";".join(filters),
                 "-map", "[outv]", "-map", "[outa]"]
-    video_args = _nvenc_video_args(fps, hardware_frames=False, fast_mode=fast_mode)
+    command_base = list(command) + ["-progress", "pipe:1", "-nostats"]
     audio_args = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(destination)]
-    command_base = list(command)
+
+    def execute(args):
+        process = subprocess.Popen(
+            args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", bufsize=1
+        )
+        for line in process.stdout:
+            line = line.strip()
+            if line.startswith("out_time=") and line[9:] != "N/A":
+                log("time=" + line[9:])
+        error = process.stderr.read()
+        return process.wait(), error
+
     nvenc_available = _nvenc_disponible(command[0])
     if nvenc_available:
-        result = subprocess.run(
-            command_base + video_args + audio_args,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
-        )
-        if result.returncode:
+        code, error = execute(command_base + _nvenc_video_args(
+            fps, hardware_frames=False, fast_mode=fast_mode
+        ) + audio_args)
+        if code:
             log("NVENC falló en el montaje; reintentando con x264.")
-            result = subprocess.run(
+            code, error = execute(
                 command_base + ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                                "-pix_fmt", "yuv420p"] + audio_args,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
+                                "-pix_fmt", "yuv420p"] + audio_args
             )
     else:
         log("NVENC no está disponible; el montaje se codificará con x264 en CPU.")
-        result = subprocess.run(
+        code, error = execute(
             command_base + ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                            "-pix_fmt", "yuv420p"] + audio_args,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None
+                            "-pix_fmt", "yuv420p"] + audio_args
         )
-    if result.returncode:
-        raise RuntimeError("FFmpeg no pudo montar los clips: " + (result.stderr or "")[-1800:])
+    if code:
+        raise RuntimeError("FFmpeg no pudo montar los clips: " + (error or "")[-1800:])
     destination = Path(destination)
     if not destination.is_file() or destination.stat().st_size == 0:
         raise RuntimeError("FFmpeg terminó sin crear el vídeo montado.")
