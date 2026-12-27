@@ -23,6 +23,7 @@ from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from shortsai_icon import create_tk_icon
 
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
@@ -634,6 +635,8 @@ class ShortsAIApp:
         self.root.geometry("1260x940")
         self.root.minsize(980, 700)
         self._configure_theme()
+        self._app_icon = create_tk_icon(self.root)
+        self.root.iconphoto(True, self._app_icon)
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
