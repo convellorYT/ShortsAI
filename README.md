@@ -28,6 +28,12 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 
 El espacio de edición organiza biblioteca de medios, formato, controles y registro de exportación en paneles separados. Una marca vectorial de ShortsAI aparece en la ventana y en la barra de tareas; PyInstaller incrusta la misma identidad en ShortsAI.exe. El icono se genera con Python estándar, sin recursos gráficos ni dependencias externas.
 
+## Proyectos con varios clips (0.6.36)
+
+Añade entre 2 y 32 archivos de vídeo. Con la IA local activa, ShortsAI transcribe la voz de cada archivo, extrae un fotograma representativo y pide a Qwen2.5-VL que sugiera una secuencia. Guarda la secuencia y los motivos en `orden_propuesto.json`. Si desactivas la IA, usa el orden de la lista. El orden automático puede equivocarse; el JSON permite revisarlo.
+
+Puedes exportar un montaje horizontal único o Shorts independientes. El montaje adapta cada fuente al tamaño y FPS del primer clip, mantiene sincronizados los canales de audio y rellena con silencio los canales que falten. Para los Shorts, el programa concatena el material ordenado y luego busca los mejores momentos con el selector de Shorts ya existente. Los cambios de plano se limitan a unir los clips: esta versión no añade transiciones ni corrección de color automática.
+
 ## Requisitos
 
 - Windows 10/11 de 64 bits.
