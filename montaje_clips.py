@@ -68,7 +68,7 @@ def _probe(path):
         width, height = int(video.get("width", 0)), int(video.get("height", 0))
         rate = video.get("avg_frame_rate") or video.get("r_frame_rate") or "60/1"
         fps = float(Fraction(rate))
-    except (ValueError, TypeError, StopIteration, KeyError) as exc:
+    except (ValueError, TypeError, StopIteration, KeyError, ZeroDivisionError) as exc:
         raise RuntimeError(f"FFprobe devolvió datos incompletos para {Path(path).name}.") from exc
     if duration <= 0 or width <= 0 or height <= 0:
         raise RuntimeError(f"El vídeo {Path(path).name} no tiene duración o resolución válida.")
