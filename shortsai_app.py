@@ -1238,9 +1238,17 @@ class ShortsAIApp:
         self.log(f"Carpeta de resultados configurada: {saved}")
 
     def start(self):
-        video = Path(self.video_var.get().strip().strip('"'))
-        if not video.is_file():
-            messagebox.showerror("Vídeo no válido", "Selecciona un vídeo existente.")
+        paths = [Path(item) for item in self.input_files]
+        if not paths:
+            typed_path = Path(self.video_var.get().strip().strip(chr(34)))
+            if typed_path.is_file():
+                paths = [typed_path]
+        if not paths:
+            messagebox.showerror("Vídeo no válido", "Añade al menos un vídeo al proyecto.")
+            return
+        missing = [str(path) for path in paths if not path.is_file()]
+        if missing:
+            messagebox.showerror("Vídeo no válido", "No se encuentran estos archivos:\n" + "\n".join(missing[:8]))
             return
         try:
             ffmpeg_path()
@@ -1261,8 +1269,13 @@ class ShortsAIApp:
         self.progress_total = 0.0
         self.progress_started = None
         self.status_var.set("Preparando análisis...")
+        if len(paths) > 1:
+            selected_mode = "multi_montage" if self.multi_output_var.get() == "montage" else "multi_shorts"
+        else:
+            selected_mode = ("Shorts verticales" if self.workflow_var.get() == "Shorts verticales"
+                             else self.horizontal_mode_var.get())
         settings = {
-            "mode": ("Shorts verticales" if self.workflow_var.get() == "Shorts verticales" else self.horizontal_mode_var.get()), "horizontal_choice": self.horizontal_choice_var.get(),
+            "mode": selected_mode, "horizontal_choice": self.horizontal_choice_var.get(),
             "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
             "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
@@ -1273,8 +1286,8 @@ class ShortsAIApp:
             "output_dir": str(output_dir),
             "local_ai": self.local_ai_var.get(),
         }
-        threading.Thread(target=self.worker, args=(video, settings), daemon=True).start()
-
+        source = paths if len(paths) > 1 else paths[0]
+        threading.Thread(target=self.worker, args=(source, settings), daemon=True).start()
     def worker(self, video, settings):
         try:
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
