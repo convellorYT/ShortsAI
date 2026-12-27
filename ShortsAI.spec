@@ -1,5 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
+
+sys.path.insert(0, str(Path.cwd()))
+from shortsai_icon import write_ico
+
+icon_path = Path("build") / "ShortsAI.ico"
+write_ico(icon_path)
 
 datas = []
 binaries = []
@@ -35,6 +43,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
+    icon=str(icon_path),
     disable_windowed_traceback=False,
 )
 coll = COLLECT(
