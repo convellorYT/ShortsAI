@@ -52,9 +52,9 @@ def _rgba_rows(size):
             totals = [0, 0, 0, 0]
             for sy in range(scale):
                 for sx in range(scale):
-                    px, py = _pixel(x * scale + sx + 0.5, y * scale + sy + 0.5, high)
+                    pixel = _pixel(x * scale + sx + 0.5, y * scale + sy + 0.5, high)
                     for i in range(4):
-                        totals[i] += px[i]
+                        totals[i] += pixel[i]
             row.append(tuple(round(value / (scale * scale)) for value in totals))
         rows.append(row)
     return rows
