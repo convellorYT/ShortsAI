@@ -67,7 +67,7 @@ def create_tk_icon(master):
     rows = _rgba_rows(size)
     for y, row in enumerate(rows):
         values = "{" + " ".join(
-            "#%02x%02x%02x" % (r, g, b) if a else ""
+            "#%02x%02x%02x" % (r, g, b) if a else "#12192e"
             for r, g, b, a in row
         ) + "}"
         photo.put(values, to=(0, y))
