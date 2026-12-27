@@ -1,6 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shortsai_icon import write_ico
 
 icon_path = Path("build") / "ShortsAI.ico"
