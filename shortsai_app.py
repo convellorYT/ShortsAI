@@ -25,7 +25,6 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from shortsai_icon import create_tk_icon
 from montaje_clips import ordenar_clips, montar_clips
-from montaje_clips import ordenar_clips, montar_clips
 
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
