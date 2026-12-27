@@ -25,6 +25,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from shortsai_icon import create_tk_icon
 from montaje_clips import ordenar_clips, montar_clips
+from montaje_clips import ordenar_clips, montar_clips
 
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
@@ -642,6 +643,8 @@ class ShortsAIApp:
         self.video_var = tk.StringVar()
         self.input_files = []
         self.multi_output_var = tk.StringVar(value="montage")
+        self.input_files = []
+        self.multi_output_var = tk.StringVar(value="montage")
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
         self.local_ai_var = tk.BooleanVar(value=True)
         self.profile_var = tk.StringVar(value="Automático")
@@ -1200,9 +1203,25 @@ class ShortsAIApp:
         self.root.destroy()
 
     def choose_video(self):
-        path = filedialog.askopenfilename(title="Seleccionar vídeo", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm"), ("Todos los archivos", "*.*")])
-        if path:
-            self.video_var.set(path)
+        paths = filedialog.askopenfilenames(
+            title="Añadir clips al proyecto",
+            filetypes=[
+                ("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm *.m4v"),
+                ("Todos los archivos", "*.*"),
+            ],
+        )
+        if not paths:
+            return
+        known = {str(Path(item).resolve()).casefold() for item in self.input_files}
+        for item in paths:
+            candidate = Path(item).resolve()
+            if candidate.is_file() and str(candidate).casefold() not in known:
+                self.input_files.append(candidate)
+                known.add(str(candidate).casefold())
+        self.video_var.set(str(self.input_files[0]) if self.input_files else "")
+        self._refresh_input_list()
+        if self.input_files:
+            self.log(f"Clips en el proyecto: {len(self.input_files)}")
 
     def choose_output_dir(self):
         current = Path(self.output_dir_var.get()).expanduser()
