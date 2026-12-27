@@ -21,6 +21,8 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Perfiles Gameplay y Vlog ponderan de forma distinta las señales visuales y de audio. Si hay poca voz, puede seleccionar candidatos usando las señales audiovisuales.
 - Carpeta de resultados configurable desde **Guardar resultados en**; la selección se recuerda y se aplica a vídeos, clips y registros. En el ejecutable, la preferencia vive en los datos de usuario y se mantiene al actualizar.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
+- Importación de varios vídeos en un mismo proyecto. Con IA local activa, analiza la transcripción y un fotograma de cada fuente, propone una secuencia y guarda el orden y los motivos en `orden_propuesto.json`.
+- Para varias fuentes se puede exportar un montaje horizontal único o generar Shorts independientes a partir del montaje ordenado. Sin IA local se conserva el orden en que se añadieron los archivos.
 
 ## Interfaz de escritorio
 
