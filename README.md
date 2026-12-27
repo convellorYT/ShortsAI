@@ -24,7 +24,7 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 
 ## Interfaz de escritorio
 
-La aplicación usa una paleta oscura de alto contraste, controles con mayor área de clic y una ventana adaptable. El tema se implementa con los estilos incluidos en Tkinter/ttk, sin añadir dependencias de interfaz.
+La pantalla principal organiza el proceso en tres pasos: elegir el vídeo y la carpeta de destino, escoger entre Shorts verticales y edición horizontal, y ajustar las opciones del modo elegido. El panel de ajustes cambia según el tipo de proyecto. El tema oscuro usa estilos incluidos en Tkinter/ttk, sin dependencias de interfaz externas.
 
 ## Requisitos
 
