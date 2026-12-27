@@ -22,6 +22,10 @@ Aplicación de escritorio para analizar grabaciones y generar clips verticales c
 - Carpeta de resultados configurable desde **Guardar resultados en**; la selección se recuerda y se aplica a vídeos, clips y registros. En el ejecutable, la preferencia vive en los datos de usuario y se mantiene al actualizar.
 - Actualización desde GitHub desde el botón **Buscar actualizaciones** de la aplicación.
 
+## Interfaz de escritorio
+
+La aplicación usa una paleta oscura de alto contraste, controles con mayor área de clic y una ventana adaptable. El tema se implementa con los estilos incluidos en Tkinter/ttk, sin añadir dependencias de interfaz.
+
 ## Requisitos
 
 - Windows 10/11 de 64 bits.
