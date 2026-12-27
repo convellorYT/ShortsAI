@@ -916,11 +916,13 @@ class ShortsAIApp:
         self.multi_output_panel = ttk.LabelFrame(edit, text="SI HAS AÑADIDO VARIOS CLIPS", padding=9)
         ttk.Radiobutton(
             self.multi_output_panel, text="Ordenarlos y unirlos en un vídeo horizontal",
-            variable=self.multi_output_var, value="montage"
+            variable=self.multi_output_var, value="montage",
+            command=self._update_multi_output_label
         ).pack(anchor="w")
         ttk.Radiobutton(
             self.multi_output_panel, text="Ordenarlos y generar Shorts independientes",
-            variable=self.multi_output_var, value="shorts"
+            variable=self.multi_output_var, value="shorts",
+            command=self._update_multi_output_label
         ).pack(anchor="w")
         ttk.Label(horizontal_card, text="Vídeo principal",
                   font=("Segoe UI Semibold", 14)).pack(anchor="w")
@@ -1042,8 +1044,16 @@ class ShortsAIApp:
             self.input_listbox.insert(tk.END, Path(path).name)
         if len(self.input_files) > 1:
             self.multi_output_panel.pack(fill="x", pady=(0, 9), before=self.options_host)
+            self._update_multi_output_label()
         else:
             self.multi_output_panel.pack_forget()
+            self._select_workflow(self.workflow_var.get())
+
+    def _update_multi_output_label(self):
+        if len(self.input_files) > 1:
+            label = ("MONTAR VÍDEO CON IA" if self.multi_output_var.get() == "montage"
+                     else "GENERAR SHORTS CON IA")
+            self.generate_button.configure(text=label)
 
     def remove_selected_inputs(self):
         selected = list(self.input_listbox.curselection())
@@ -1438,6 +1448,11 @@ class ShortsAIApp:
             short_settings = dict(settings)
             short_settings["mode"] = "Shorts verticales"
             short_settings["output_dir"] = str(workdir / "shorts")
+            if short_settings.get("layout") in ("Webcam arriba", "Webcam abajo"):
+                _, width, height = probe_video(base_output)
+                if width < GAME_X + GAME_W or height < GAME_Y + GAME_H:
+                    self.log("El material no tiene el encuadre 2560×1440 de webcam; se usará vídeo completo en vertical.")
+                    short_settings["layout"] = "Sin webcam"
             self.worker(base_output, short_settings)
             return
 
