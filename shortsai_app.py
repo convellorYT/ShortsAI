@@ -865,6 +865,10 @@ class ShortsAIApp:
         detail_title = ttk.Frame(workspace, style="App.TFrame")
         detail_title.pack(fill="x", pady=(2, 7))
         ttk.Label(detail_title, text="03  ·  AJUSTES DE EDICIÓN", style="Eyebrow.TLabel").pack(side="left")
+        ttk.Button(
+            detail_title, text="Instalar Ollama…",
+            command=lambda: webbrowser.open("https://ollama.com/download/windows")
+        ).pack(side="right", padx=(8, 0))
         self.local_ai_button = ttk.Checkbutton(
             detail_title, text="IA local (Ollama + Qwen2.5-VL 7B)",
             variable=self.local_ai_var
