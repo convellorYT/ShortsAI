@@ -630,9 +630,10 @@ def render_video(video, candidate, number, output_path, layout, subtitles, trans
 class ShortsAIApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("ShortsAI Desktop")
-        self.root.geometry("980x900")
-        self.root.minsize(820, 820)
+        self.root.title("ShortsAI · Estudio de edición")
+        self.root.geometry("1120x980")
+        self.root.minsize(900, 760)
+        self._configure_theme()
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
@@ -683,16 +684,81 @@ class ShortsAIApp:
                 pass
         self.events.put(("log", line))
 
+    def _configure_theme(self):
+        """Aplica una paleta oscura y legible sin dependencias visuales externas."""
+        background = "#0b1220"
+        surface = "#111b2b"
+        field = "#0a1322"
+        foreground = "#e7edf7"
+        muted = "#99a8bd"
+        accent = "#8b7bff"
+        border = "#26354b"
+
+        self.root.configure(background=background)
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+
+        style.configure(".", font=("Segoe UI", 10))
+        style.configure("TFrame", background=background)
+        style.configure("App.TFrame", background=background)
+        style.configure("TLabel", background=background, foreground=foreground)
+        style.configure("Title.TLabel", background=background, foreground=foreground,
+                        font=("Segoe UI Semibold", 27))
+        style.configure("Subtitle.TLabel", background=background, foreground=muted,
+                        font=("Segoe UI", 10))
+        style.configure("TLabelframe", background=surface, foreground=foreground,
+                        bordercolor=border, lightcolor=border, darkcolor=border,
+                        padding=8)
+        style.configure("TLabelframe.Label", background=surface, foreground=accent,
+                        font=("Segoe UI Semibold", 10))
+        style.configure("TNotebook", background=background, borderwidth=0,
+                        tabmargins=(0, 0, 0, 0))
+        style.configure("TNotebook.Tab", background=surface, foreground=muted,
+                        padding=(18, 11), borderwidth=0,
+                        font=("Segoe UI Semibold", 10))
+        style.map("TNotebook.Tab",
+                  background=[("selected", "#202d43"), ("active", "#19263a")],
+                  foreground=[("selected", foreground), ("active", foreground)])
+        style.configure("TButton", background="#202d43", foreground=foreground,
+                        bordercolor=border, lightcolor=border, darkcolor=border,
+                        padding=(13, 8), font=("Segoe UI Semibold", 9))
+        style.map("TButton",
+                  background=[("disabled", "#151d2b"), ("pressed", "#313d57"),
+                              ("active", "#2a3952")],
+                  foreground=[("disabled", "#68768b")])
+        style.configure("Accent.TButton", background=accent, foreground="#ffffff",
+                        bordercolor=accent, lightcolor=accent, darkcolor=accent,
+                        padding=(15, 9), font=("Segoe UI Semibold", 10))
+        style.map("Accent.TButton",
+                  background=[("pressed", "#7163df"), ("active", "#9a8cff")])
+        style.configure("TEntry", fieldbackground=field, foreground=foreground,
+                        insertcolor=foreground, bordercolor=border,
+                        lightcolor=border, darkcolor=border, padding=7)
+        style.map("TEntry", fieldbackground=[("readonly", "#101a29")],
+                  foreground=[("readonly", muted)])
+        for widget_style in ("TCheckbutton", "TRadiobutton"):
+            style.configure(widget_style, background=surface, foreground=foreground,
+                            focuscolor=surface, padding=(2, 3))
+            style.map(widget_style,
+                      background=[("active", surface)],
+                      foreground=[("disabled", "#68768b")])
+        style.configure("Horizontal.TProgressbar", background=accent,
+                        troughcolor=field, bordercolor=border, lightcolor=accent,
+                        darkcolor=accent, thickness=12)
+
     def _build_ui(self):
-        main = ttk.Frame(self.root, padding=16)
+        main = ttk.Frame(self.root, padding=20, style="App.TFrame")
         main.pack(fill="both", expand=True)
 
         header = ttk.Frame(main)
         header.pack(fill="x", pady=(0, 2))
-        ttk.Label(header, text="ShortsAI", font=("Segoe UI", 25, "bold")).pack(side="left")
+        ttk.Label(header, text="ShortsAI", style="Title.TLabel").pack(side="left")
         self.update_button = ttk.Button(header, text="Actualizar ShortsAI", command=self.check_updates)
         self.update_button.pack(side="right", padx=(8, 0), pady=(4, 0))
-        ttk.Label(main, text="Elige qué tipo de edición quieres realizar.").pack(anchor="w", pady=(0, 12))
+        ttk.Label(main, text="Tu material, listo para editar.", style="Subtitle.TLabel").pack(anchor="w", pady=(2, 16))
 
         source = ttk.LabelFrame(main, text="Vídeo de entrada", padding=10)
         source.pack(fill="x", pady=(0, 12))
@@ -791,15 +857,15 @@ class ShortsAIApp:
         ttk.Label(horizontal_subs, text="El vídeo se guarda en MP4. ASS conserva el estilo como archivo separado; activa la copia SRT para importarla como pista de subtítulos en Premiere.", wraplength=800).pack(anchor="w", pady=(5, 0))
 
         ttk.Label(main, text="El vídeo original se procesa completo. Los resultados se guardan en la carpeta seleccionada.", wraplength=850).pack(anchor="w", pady=(10, 4))
-        self.generate_button = ttk.Button(main, text="GENERAR SHORTS VERTICALES", command=self.start)
+        self.generate_button = ttk.Button(main, text="GENERAR SHORTS VERTICALES", command=self.start, style="Accent.TButton")
         self.generate_button.pack(fill="x", pady=(8, 8), ipady=7)
         self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
 
-        self.progress = ttk.Progressbar(main, mode="determinate", maximum=100)
+        self.progress = ttk.Progressbar(main, mode="determinate", maximum=100, style="Horizontal.TProgressbar")
         self.progress.pack(fill="x")
         ttk.Label(main, textvariable=self.status_var).pack(anchor="w", pady=(5, 8))
         ttk.Label(main, text="Registro de actividad", font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        self.log_box = tk.Text(main, height=10, wrap="word", state="disabled", font=("Consolas", 9))
+        self.log_box = tk.Text(main, height=10, wrap="word", state="disabled", font=("Cascadia Mono", 9), bg="#0a1322", fg="#cbd7e8", insertbackground="#e7edf7", selectbackground="#384869", relief="flat", padx=10, pady=8, highlightthickness=1, highlightbackground="#26354b")
         self.log_box.pack(fill="both", expand=True, pady=(4, 0))
         bottom = ttk.Frame(main)
         bottom.pack(fill="x", pady=(8, 0))
