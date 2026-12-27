@@ -24,6 +24,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from shortsai_icon import create_tk_icon
+from montaje_clips import ordenar_clips, montar_clips
 
 from transcribir import transcribir_video
 from analisis_multimodal import analizar_senales, puntuacion_ventana
@@ -639,6 +640,8 @@ class ShortsAIApp:
         self.root.iconphoto(True, self._app_icon)
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
+        self.input_files = []
+        self.multi_output_var = tk.StringVar(value="montage")
         self.output_dir_var = tk.StringVar(value=str(load_output_directory()))
         self.local_ai_var = tk.BooleanVar(value=True)
         self.profile_var = tk.StringVar(value="Automático")
@@ -845,19 +848,34 @@ class ShortsAIApp:
         source_card.pack(fill="x")
         source_icon = tk.Canvas(source_card, width=48, height=48, bg="#0b1325",
                                 highlightthickness=0, bd=0)
-        source_icon.pack(pady=(13, 4))
+        source_icon.pack(pady=(10, 3))
         source_icon.create_rectangle(9, 10, 39, 36, outline="#8b74ff", width=2)
         source_icon.create_polygon(20, 16, 20, 30, 31, 23, fill="#f3f5ff", outline="")
-        ttk.Label(source_card, text="Vídeo de origen").pack(pady=(0, 2))
-        ttk.Label(source_card, text="El procesamiento analiza el vídeo completo.",
+        ttk.Label(source_card, text="Material de entrada").pack(pady=(0, 2))
+        ttk.Label(source_card, text="Añade uno o varios clips para analizarlos y montarlos.",
                   style="Subtitle.TLabel", wraplength=260,
-                  justify="center").pack(padx=10, pady=(0, 12))
-        ttk.Button(source_card, text="Seleccionar vídeo",
-                   command=self.choose_video, style="Accent.TButton").pack(fill="x", padx=12, pady=(0, 12))
+                  justify="center").pack(padx=10, pady=(0, 9))
+        ttk.Button(source_card, text="Añadir vídeos…",
+                   command=self.choose_video, style="Accent.TButton").pack(fill="x", padx=12, pady=(0, 11))
 
-        ttk.Label(media, text="ARCHIVO SELECCIONADO", style="Eyebrow.TLabel").pack(anchor="w", pady=(16, 6))
-        ttk.Entry(media, textvariable=self.video_var, width=30).pack(fill="x")
-        ttk.Label(media, text="DESTINO", style="Eyebrow.TLabel").pack(anchor="w", pady=(16, 6))
+        ttk.Label(media, text="CLIPS DEL PROYECTO", style="Eyebrow.TLabel").pack(anchor="w", pady=(13, 5))
+        self.input_listbox = tk.Listbox(
+            media, height=5, selectmode=tk.EXTENDED, activestyle="none",
+            bg=self.colors["field"], fg=self.colors["text"],
+            selectbackground="#3b376b", selectforeground="#ffffff",
+            relief="flat", borderwidth=0, highlightthickness=1,
+            highlightbackground=self.colors["border"],
+            font=("Segoe UI", 9), exportselection=False
+        )
+        self.input_listbox.pack(fill="x")
+        input_buttons = ttk.Frame(media)
+        input_buttons.pack(fill="x", pady=(5, 0))
+        ttk.Button(input_buttons, text="Quitar", command=self.remove_selected_inputs).pack(side="left")
+        ttk.Button(input_buttons, text="Vaciar lista", command=self.clear_inputs).pack(side="right")
+        ttk.Label(media, text="Con IA local activa, ShortsAI propondrá el orden.",
+                  style="Subtitle.TLabel", wraplength=270).pack(anchor="w", pady=(6, 0))
+
+        ttk.Label(media, text="DESTINO", style="Eyebrow.TLabel").pack(anchor="w", pady=(13, 6))
         ttk.Entry(media, textvariable=self.output_dir_var,
                   state="readonly").pack(fill="x")
         ttk.Button(media, text="Elegir carpeta…", command=self.choose_output_dir).pack(fill="x", pady=(6, 0))
@@ -892,6 +910,15 @@ class ShortsAIApp:
                         command=lambda: self._select_workflow("Shorts verticales")).pack(anchor="w")
         horizontal_card = ttk.LabelFrame(format_row, text="HORIZONTAL  ·  16:9", padding=10)
         horizontal_card.pack(side="left", fill="both", expand=True, padx=(5, 0))
+        self.multi_output_panel = ttk.LabelFrame(edit, text="SI HAS AÑADIDO VARIOS CLIPS", padding=9)
+        ttk.Radiobutton(
+            self.multi_output_panel, text="Ordenarlos y unirlos en un vídeo horizontal",
+            variable=self.multi_output_var, value="montage"
+        ).pack(anchor="w")
+        ttk.Radiobutton(
+            self.multi_output_panel, text="Ordenarlos y generar Shorts independientes",
+            variable=self.multi_output_var, value="shorts"
+        ).pack(anchor="w")
         ttk.Label(horizontal_card, text="Vídeo principal",
                   font=("Segoe UI Semibold", 14)).pack(anchor="w")
         ttk.Label(horizontal_card, text="Limpia pausas o crea mejores momentos.",
@@ -1002,6 +1029,32 @@ class ShortsAIApp:
         self.log_box.pack(fill="x")
 
         self._select_workflow(self.workflow_var.get())
+        self._refresh_input_list()
+
+    def _refresh_input_list(self):
+        if not hasattr(self, "input_listbox"):
+            return
+        self.input_listbox.delete(0, tk.END)
+        for path in self.input_files:
+            self.input_listbox.insert(tk.END, Path(path).name)
+        if len(self.input_files) > 1:
+            self.multi_output_panel.pack(fill="x", pady=(0, 9), before=self.options_host)
+        else:
+            self.multi_output_panel.pack_forget()
+
+    def remove_selected_inputs(self):
+        selected = list(self.input_listbox.curselection())
+        if not selected:
+            return
+        for index in reversed(selected):
+            del self.input_files[index]
+        self.video_var.set(str(self.input_files[0]) if self.input_files else "")
+        self._refresh_input_list()
+
+    def clear_inputs(self):
+        self.input_files.clear()
+        self.video_var.set("")
+        self._refresh_input_list()
 
     def _select_workflow(self, workflow):
         self.workflow_var.set(workflow)
