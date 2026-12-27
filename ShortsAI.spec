@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path.cwd()))
 from shortsai_icon import write_ico
 
 icon_path = Path("build") / "ShortsAI.ico"
