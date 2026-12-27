@@ -900,9 +900,9 @@ class ShortsAIApp:
         ttk.Label(edit_header, text="Selecciona una estación de trabajo",
                   style="Subtitle.TLabel").pack(side="right")
 
-        format_row = ttk.Frame(edit, style="App.TFrame")
-        format_row.pack(fill="x", pady=(0, 10))
-        vertical_card = ttk.LabelFrame(format_row, text="VERTICAL  ·  9:16", padding=10)
+        self.format_row = ttk.Frame(edit, style="App.TFrame")
+        self.format_row.pack(fill="x", pady=(0, 10))
+        vertical_card = ttk.LabelFrame(self.format_row, text="VERTICAL  ·  9:16", padding=10)
         vertical_card.pack(side="left", fill="both", expand=True, padx=(0, 5))
         ttk.Label(vertical_card, text="Shorts", font=("Segoe UI Semibold", 14)).pack(anchor="w")
         ttk.Label(vertical_card, text="Clips breves con encuadre y subtítulos.",
@@ -910,7 +910,7 @@ class ShortsAIApp:
         ttk.Radiobutton(vertical_card, text="Editar Shorts", variable=self.workflow_var,
                         value="Shorts verticales",
                         command=lambda: self._select_workflow("Shorts verticales")).pack(anchor="w")
-        horizontal_card = ttk.LabelFrame(format_row, text="HORIZONTAL  ·  16:9", padding=10)
+        horizontal_card = ttk.LabelFrame(self.format_row, text="HORIZONTAL  ·  16:9", padding=10)
         horizontal_card.pack(side="left", fill="both", expand=True, padx=(5, 0))
         self.multi_output_panel = ttk.LabelFrame(edit, text="SI HAS AÑADIDO VARIOS CLIPS", padding=9)
         ttk.Radiobutton(
@@ -931,9 +931,9 @@ class ShortsAIApp:
                         value="horizontal",
                         command=lambda: self._select_workflow("horizontal")).pack(anchor="w")
 
-        settings_title = ttk.Frame(edit, style="App.TFrame")
-        settings_title.pack(fill="x", pady=(1, 6))
-        ttk.Label(settings_title, text="CONTROLES DE EDICIÓN",
+        self.settings_title = ttk.Frame(edit, style="App.TFrame")
+        self.settings_title.pack(fill="x", pady=(1, 6))
+        ttk.Label(self.settings_title, text="CONTROLES DE EDICIÓN",
                   style="Eyebrow.TLabel").pack(side="left")
         self.options_host = ttk.Frame(edit, style="App.TFrame")
         self.options_host.pack(fill="both", expand=True)
@@ -1042,10 +1042,13 @@ class ShortsAIApp:
         for path in self.input_files:
             self.input_listbox.insert(tk.END, Path(path).name)
         if len(self.input_files) > 1:
-            self.multi_output_panel.pack(fill="x", pady=(0, 9), before=self.options_host)
+            self.format_row.pack_forget()
+            self.multi_output_panel.pack(fill="x", pady=(0, 10), before=self.settings_title)
             self._update_multi_output_label()
         else:
             self.multi_output_panel.pack_forget()
+            if not self.format_row.winfo_manager():
+                self.format_row.pack(fill="x", pady=(0, 10), before=self.settings_title)
             self._select_workflow(self.workflow_var.get())
 
     def _update_multi_output_label(self):
