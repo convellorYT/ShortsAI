@@ -74,29 +74,31 @@ def create_tk_icon(master):
     return photo
 
 
-def _png(size):
-    import zlib
-
+def _dib_icon(size):
     rows = _rgba_rows(size)
-    raw = b"".join(
-        b"\x00" + bytes(component for pixel in row for component in pixel)
-        for row in rows
+    color_plane = bytearray()
+    for row in reversed(rows):
+        for red, green, blue, alpha in row:
+            color_plane.extend((blue, green, red, alpha))
+    mask_stride = ((size + 31) // 32) * 4
+    mask = bytearray()
+    for row in reversed(rows):
+        bits = bytearray(mask_stride)
+        for x, pixel in enumerate(row):
+            if pixel[3] == 0:
+                bits[x // 8] |= 1 << (7 - x % 8)
+        mask.extend(bits)
+    header = struct.pack(
+        "<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0,
+        len(color_plane), 0, 0, 0, 0
     )
-
-    def chunk(kind, data):
-        import zlib
-        return (struct.pack(">I", len(data)) + kind + data
-                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
-
-    header = struct.pack(">2I5B", size, size, 8, 6, 0, 0, 0)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    return header + color_plane + mask
 
 
 def ico_bytes():
-    """Return a Windows ICO containing 16, 32, 48, and 64 px PNG variants."""
+    """Return a classic Windows ICO with 16, 32, 48, and 64 px variants."""
     sizes = (16, 32, 48, 64)
-    images = [_png(size) for size in sizes]
+    images = [_dib_icon(size) for size in sizes]
     offset = 6 + 16 * len(sizes)
     entries = []
     for size, data in zip(sizes, images):
