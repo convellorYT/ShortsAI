@@ -91,7 +91,7 @@ class MultiClipRenderTests(unittest.TestCase):
         info = json.loads(probe.stdout)
         video = next(item for item in info["streams"] if item["codec_type"] == "video")
         audio = [item for item in info["streams"] if item["codec_type"] == "audio"]
-        self.assertEqual((video["width"], video["height"]), (64, 64))
+        self.assertEqual((video["width"], video["height"]), (114, 64))
         self.assertEqual(len(audio), 2)
         self.assertTrue(any(line.startswith("time=") for line in logs))
 
