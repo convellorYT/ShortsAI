@@ -710,6 +710,8 @@ class ShortsAIApp:
                         font=("Segoe UI Semibold", 27))
         style.configure("Subtitle.TLabel", background=background, foreground=muted,
                         font=("Segoe UI", 10))
+        style.configure("Section.TLabel", background=background, foreground=accent,
+                        font=("Segoe UI Semibold", 11))
         style.configure("TLabelframe", background=surface, foreground=foreground,
                         bordercolor=border, lightcolor=border, darkcolor=border,
                         padding=8)
