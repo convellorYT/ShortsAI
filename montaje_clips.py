@@ -209,14 +209,18 @@ def ordenar_clips(videos, workdir, log=print, use_ai=True, model_name=MODEL_NAME
     return ordered
 
 
-def montar_clips(videos, destination, log=print, fast_mode=False):
+def montar_clips(videos, destination, log=print, fast_mode=False, horizontal_output=True):
     """Join varied source clips in a single MP4 using the first clip's canvas and FPS."""
     paths = [Path(item) for item in videos]
     if not 2 <= len(paths) <= MAX_SOURCE_CLIPS:
         raise ValueError(f"Selecciona entre 2 y {MAX_SOURCE_CLIPS} clips para montar.")
     info = [_probe(path) for path in paths]
-    width = max(2, info[0]["width"] - info[0]["width"] % 2)
-    height = max(2, info[0]["height"] - info[0]["height"] % 2)
+    if horizontal_output:
+        height = max(2, min(1440, info[0]["height"]) // 2 * 2)
+        width = max(2, round(height * 16 / 9) // 2 * 2)
+    else:
+        width = max(2, info[0]["width"] - info[0]["width"] % 2)
+        height = max(2, info[0]["height"] - info[0]["height"] % 2)
     fps = max(1, min(240, round(info[0]["fps"])))
     filters = []
     labels = []
