@@ -631,8 +631,8 @@ class ShortsAIApp:
     def __init__(self, root):
         self.root = root
         self.root.title("ShortsAI · Estudio de edición")
-        self.root.geometry("1120x980")
-        self.root.minsize(900, 760)
+        self.root.geometry("1260x940")
+        self.root.minsize(980, 700)
         self._configure_theme()
         self.events = queue.Queue()
         self.video_var = tk.StringVar()
@@ -686,215 +686,291 @@ class ShortsAIApp:
         self.events.put(("log", line))
 
     def _configure_theme(self):
-        """Aplica una paleta oscura y legible sin dependencias visuales externas."""
-        background = "#0b1220"
-        surface = "#111b2b"
-        field = "#0a1322"
-        foreground = "#e7edf7"
-        muted = "#99a8bd"
-        accent = "#8b7bff"
-        border = "#26354b"
-
-        self.root.configure(background=background)
+        """Tema del espacio de edición ShortsAI."""
+        self.colors = {
+            "canvas": "#0b1020",
+            "sidebar": "#10172a",
+            "surface": "#141d31",
+            "surface_alt": "#1a2540",
+            "field": "#0b1325",
+            "text": "#f3f5ff",
+            "muted": "#9ba8c4",
+            "accent": "#8b74ff",
+            "mint": "#4ee1b3",
+            "border": "#28344f",
+        }
+        self.root.configure(background=self.colors["canvas"])
         style = ttk.Style(self.root)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-
+        c = self.colors
         style.configure(".", font=("Segoe UI", 10))
-        style.configure("TFrame", background=background)
-        style.configure("App.TFrame", background=background)
-        style.configure("TLabel", background=background, foreground=foreground)
-        style.configure("Title.TLabel", background=background, foreground=foreground,
-                        font=("Segoe UI Semibold", 27))
-        style.configure("Subtitle.TLabel", background=background, foreground=muted,
+        style.configure("TFrame", background=c["canvas"])
+        style.configure("App.TFrame", background=c["canvas"])
+        style.configure("TLabel", background=c["canvas"], foreground=c["text"])
+        style.configure("Title.TLabel", background=c["canvas"], foreground=c["text"],
+                        font=("Segoe UI Semibold", 25))
+        style.configure("Subtitle.TLabel", background=c["canvas"], foreground=c["muted"],
                         font=("Segoe UI", 10))
-        style.configure("Section.TLabel", background=background, foreground=accent,
+        style.configure("Section.TLabel", background=c["canvas"], foreground=c["text"],
                         font=("Segoe UI Semibold", 11))
-        style.configure("TLabelframe", background=surface, foreground=foreground,
-                        bordercolor=border, lightcolor=border, darkcolor=border,
-                        padding=8)
-        style.configure("TLabelframe.Label", background=surface, foreground=accent,
+        style.configure("Eyebrow.TLabel", background=c["canvas"], foreground=c["mint"],
+                        font=("Segoe UI Semibold", 9))
+        style.configure("TLabelframe", background=c["surface"], foreground=c["text"],
+                        bordercolor=c["border"], lightcolor=c["border"],
+                        darkcolor=c["border"], padding=10)
+        style.configure("TLabelframe.Label", background=c["surface"],
+                        foreground=c["muted"], font=("Segoe UI Semibold", 9))
+        style.configure("TButton", background=c["surface_alt"], foreground=c["text"],
+                        bordercolor=c["border"], lightcolor=c["border"],
+                        darkcolor=c["border"], padding=(12, 8),
+                        font=("Segoe UI Semibold", 9))
+        style.map("TButton", background=[("pressed", "#313d60"), ("active", "#263352")],
+                  foreground=[("disabled", "#65718c")])
+        style.configure("Accent.TButton", background=c["accent"], foreground="#ffffff",
+                        bordercolor=c["accent"], lightcolor=c["accent"],
+                        darkcolor=c["accent"], padding=(16, 11),
                         font=("Segoe UI Semibold", 10))
-        style.configure("TNotebook", background=background, borderwidth=0,
-                        tabmargins=(0, 0, 0, 0))
-        style.configure("TNotebook.Tab", background=surface, foreground=muted,
-                        padding=(18, 11), borderwidth=0,
-                        font=("Segoe UI Semibold", 10))
-        style.map("TNotebook.Tab",
-                  background=[("selected", "#202d43"), ("active", "#19263a")],
-                  foreground=[("selected", foreground), ("active", foreground)])
-        style.configure("TButton", background="#202d43", foreground=foreground,
-                        bordercolor=border, lightcolor=border, darkcolor=border,
-                        padding=(13, 8), font=("Segoe UI Semibold", 9))
-        style.map("TButton",
-                  background=[("disabled", "#151d2b"), ("pressed", "#313d57"),
-                              ("active", "#2a3952")],
-                  foreground=[("disabled", "#68768b")])
-        style.configure("Accent.TButton", background=accent, foreground="#ffffff",
-                        bordercolor=accent, lightcolor=accent, darkcolor=accent,
-                        padding=(15, 9), font=("Segoe UI Semibold", 10))
         style.map("Accent.TButton",
-                  background=[("pressed", "#7163df"), ("active", "#9a8cff")])
-        style.configure("TEntry", fieldbackground=field, foreground=foreground,
-                        insertcolor=foreground, bordercolor=border,
-                        lightcolor=border, darkcolor=border, padding=7)
-        style.map("TEntry", fieldbackground=[("readonly", "#101a29")],
-                  foreground=[("readonly", muted)])
+                  background=[("pressed", "#6f5be0"), ("active", "#9d8aff")])
+        style.configure("Nav.TButton", background=c["sidebar"], foreground=c["muted"],
+                        bordercolor=c["sidebar"], lightcolor=c["sidebar"],
+                        darkcolor=c["sidebar"], padding=(14, 11),
+                        anchor="w", font=("Segoe UI Semibold", 10))
+        style.map("Nav.TButton",
+                  background=[("active", "#1a2440"), ("pressed", "#232e4a")],
+                  foreground=[("active", c["text"])])
+        style.configure("NavSelected.TButton", background="#26234a", foreground="#ffffff",
+                        bordercolor="#26234a", lightcolor="#26234a",
+                        darkcolor="#26234a", padding=(14, 11),
+                        anchor="w", font=("Segoe UI Semibold", 10))
+        style.configure("TEntry", fieldbackground=c["field"], foreground=c["text"],
+                        insertcolor=c["text"], bordercolor=c["border"],
+                        lightcolor=c["border"], darkcolor=c["border"], padding=8)
+        style.map("TEntry", fieldbackground=[("readonly", "#10192c")],
+                  foreground=[("readonly", c["muted"])])
         for widget_style in ("TCheckbutton", "TRadiobutton"):
-            style.configure(widget_style, background=surface, foreground=foreground,
-                            focuscolor=surface, padding=(2, 3))
-            style.map(widget_style,
-                      background=[("active", surface)],
-                      foreground=[("disabled", "#68768b")])
-        style.configure("Horizontal.TProgressbar", background=accent,
-                        troughcolor=field, bordercolor=border, lightcolor=accent,
-                        darkcolor=accent, thickness=12)
+            style.configure(widget_style, background=c["surface"], foreground=c["text"],
+                            focuscolor=c["surface"], padding=(3, 4))
+            style.map(widget_style, background=[("active", c["surface"])],
+                      foreground=[("disabled", "#65718c")])
+        style.configure("Horizontal.TProgressbar", background=c["mint"],
+                        troughcolor=c["field"], bordercolor=c["border"],
+                        lightcolor=c["mint"], darkcolor=c["mint"], thickness=10)
 
     def _build_ui(self):
-        main = ttk.Frame(self.root, padding=22, style="App.TFrame")
-        main.pack(fill="both", expand=True)
+        shell = tk.Frame(self.root, bg=self.colors["canvas"])
+        shell.pack(fill="both", expand=True)
 
-        header = ttk.Frame(main, style="App.TFrame")
-        header.pack(fill="x", pady=(0, 5))
-        ttk.Label(header, text="ShortsAI", style="Title.TLabel").pack(side="left")
-        self.update_button = ttk.Button(header, text="Buscar actualizaciones", command=self.check_updates)
-        self.update_button.pack(side="right", pady=(5, 0))
+        # Barra lateral y marca vectorial original dibujada con Canvas.
+        self.sidebar = tk.Frame(shell, bg=self.colors["sidebar"], width=226)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
 
-        ttk.Label(main, text="Prepara tu vídeo en unos pocos pasos.", style="Subtitle.TLabel").pack(anchor="w", pady=(0, 16))
+        brand = tk.Frame(self.sidebar, bg=self.colors["sidebar"])
+        brand.pack(fill="x", padx=22, pady=(24, 34))
+        mark = tk.Canvas(brand, width=48, height=48, bg=self.colors["sidebar"],
+                         highlightthickness=0, bd=0)
+        mark.pack(side="left")
+        mark.create_oval(3, 3, 45, 45, fill="#745dff", outline="")
+        mark.create_polygon(19, 14, 19, 34, 35, 24, fill="#ffffff", outline="")
+        mark.create_rectangle(10, 36, 20, 39, fill=self.colors["mint"], outline="")
+        wordmark = tk.Frame(brand, bg=self.colors["sidebar"])
+        wordmark.pack(side="left", padx=(11, 0))
+        tk.Label(wordmark, text="SHORTS", bg=self.colors["sidebar"],
+                 fg="#f3f5ff", font=("Segoe UI Semibold", 15), anchor="w").pack(anchor="w")
+        tk.Label(wordmark, text="AI  /  VIDEO STUDIO", bg=self.colors["sidebar"],
+                 fg="#8995b0", font=("Segoe UI", 7, "bold"), anchor="w").pack(anchor="w", pady=(1, 0))
 
-        # Paso 1: elegir el material y el destino antes de mostrar los ajustes.
-        source = ttk.LabelFrame(main, text="1  ·  Material y destino", padding=12)
+        tk.Label(self.sidebar, text="ESPACIO DE TRABAJO", bg=self.colors["sidebar"],
+                 fg="#73809d", font=("Segoe UI Semibold", 8), anchor="w").pack(fill="x", padx=22, pady=(0, 8))
+        self.nav_shorts = ttk.Button(
+            self.sidebar, text="▣   Shorts verticales", style="NavSelected.TButton",
+            command=lambda: self._select_workflow("Shorts verticales")
+        )
+        self.nav_shorts.pack(fill="x", padx=12, pady=2)
+        self.nav_horizontal = ttk.Button(
+            self.sidebar, text="▤   Vídeo horizontal", style="Nav.TButton",
+            command=lambda: self._select_workflow("horizontal")
+        )
+        self.nav_horizontal.pack(fill="x", padx=12, pady=2)
+
+        tk.Frame(self.sidebar, bg="#26314a", height=1).pack(fill="x", padx=18, pady=18)
+        tk.Label(self.sidebar, text="PROYECTOS", bg=self.colors["sidebar"],
+                 fg="#73809d", font=("Segoe UI Semibold", 8), anchor="w").pack(fill="x", padx=22, pady=(0, 8))
+        ttk.Button(self.sidebar, text="◷   Abrir resultados", style="Nav.TButton",
+                   command=self.open_results).pack(fill="x", padx=12, pady=2)
+        ttk.Button(self.sidebar, text="⚙   Carpeta de salida", style="Nav.TButton",
+                   command=self.choose_output_dir).pack(fill="x", padx=12, pady=2)
+
+        sidebar_footer = tk.Frame(self.sidebar, bg=self.colors["sidebar"])
+        sidebar_footer.pack(side="bottom", fill="x", padx=20, pady=20)
+        tk.Label(sidebar_footer, text="PROCESAMIENTO LOCAL", bg=self.colors["sidebar"],
+                 fg=self.colors["mint"], font=("Segoe UI Semibold", 8), anchor="w").pack(anchor="w")
+        tk.Label(sidebar_footer, text="Tus vídeos permanecen en tu equipo.",
+                 bg=self.colors["sidebar"], fg="#8995b0", font=("Segoe UI", 8),
+                 anchor="w", wraplength=180, justify="left").pack(anchor="w", pady=(5, 0))
+
+        workspace = ttk.Frame(shell, style="App.TFrame", padding=(28, 22, 28, 16))
+        workspace.pack(side="left", fill="both", expand=True)
+
+        top = ttk.Frame(workspace, style="App.TFrame")
+        top.pack(fill="x", pady=(0, 18))
+        heading = ttk.Frame(top, style="App.TFrame")
+        heading.pack(side="left", fill="x", expand=True)
+        ttk.Label(heading, text="SHORTSAI  /  ESTUDIO", style="Eyebrow.TLabel").pack(anchor="w")
+        ttk.Label(heading, text="Crea tu siguiente vídeo", style="Title.TLabel").pack(anchor="w", pady=(3, 0))
+        ttk.Label(heading, text="Elige el material, define el montaje y deja que ShortsAI trabaje.",
+                  style="Subtitle.TLabel").pack(anchor="w", pady=(3, 0))
+        self.update_button = ttk.Button(top, text="Actualizar", command=self.check_updates)
+        self.update_button.pack(side="right", anchor="n", pady=6)
+
+        source = ttk.LabelFrame(workspace, text="01  ·  VÍDEO DE ORIGEN", padding=12)
         source.pack(fill="x", pady=(0, 12))
         file_row = ttk.Frame(source)
         file_row.pack(fill="x")
-        ttk.Label(file_row, text="Vídeo de origen").pack(side="left", padx=(0, 12))
         ttk.Entry(file_row, textvariable=self.video_var).pack(side="left", fill="x", expand=True)
-        ttk.Button(file_row, text="Elegir vídeo…", command=self.choose_video).pack(side="left", padx=(8, 0))
-
+        ttk.Button(file_row, text="Examinar vídeo", command=self.choose_video).pack(side="left", padx=(9, 0))
         output_row = ttk.Frame(source)
-        output_row.pack(fill="x", pady=(10, 0))
-        ttk.Label(output_row, text="Guardar en").pack(side="left", padx=(0, 33))
-        ttk.Entry(output_row, textvariable=self.output_dir_var, state="readonly").pack(side="left", fill="x", expand=True)
-        ttk.Button(output_row, text="Cambiar…", command=self.choose_output_dir).pack(side="left", padx=(8, 0))
+        output_row.pack(fill="x", pady=(9, 0))
+        ttk.Label(output_row, text="Guardar resultados en").pack(side="left")
+        ttk.Entry(output_row, textvariable=self.output_dir_var, state="readonly").pack(side="left", fill="x", expand=True, padx=(10, 8))
+        ttk.Button(output_row, text="Cambiar", command=self.choose_output_dir).pack(side="left")
 
-        ai_row = ttk.Frame(source)
-        ai_row.pack(fill="x", pady=(8, 0))
-        ttk.Checkbutton(
-            ai_row, text="Usar IA local para elegir momentos (Ollama + Qwen2.5-VL 7B)",
+        choice_header = ttk.Frame(workspace, style="App.TFrame")
+        choice_header.pack(fill="x", pady=(6, 8))
+        ttk.Label(choice_header, text="02  ·  TIPO DE PROYECTO", style="Eyebrow.TLabel").pack(side="left")
+        ttk.Label(choice_header, text="Elige tu formato de salida", style="Subtitle.TLabel").pack(side="right")
+        cards = ttk.Frame(workspace, style="App.TFrame")
+        cards.pack(fill="x", pady=(0, 12))
+        shorts_card = ttk.LabelFrame(cards, text="SHORTS  /  9:16", padding=13)
+        shorts_card.pack(side="left", fill="both", expand=True, padx=(0, 7))
+        ttk.Label(shorts_card, text="Momentos verticales", font=("Segoe UI Semibold", 13)).pack(anchor="w")
+        ttk.Label(shorts_card, text="Genera clips breves con encuadre y subtítulos.",
+                  style="Subtitle.TLabel", wraplength=390, justify="left").pack(anchor="w", pady=(4, 9))
+        ttk.Radiobutton(shorts_card, text="Seleccionar Shorts", variable=self.workflow_var,
+                        value="Shorts verticales",
+                        command=lambda: self._select_workflow("Shorts verticales")).pack(anchor="w")
+        horizontal_card = ttk.LabelFrame(cards, text="HORIZONTAL  /  16:9", padding=13)
+        horizontal_card.pack(side="left", fill="both", expand=True, padx=(7, 0))
+        ttk.Label(horizontal_card, text="Un vídeo principal", font=("Segoe UI Semibold", 13)).pack(anchor="w")
+        ttk.Label(horizontal_card, text="Limpia silencios o reúne los mejores momentos.",
+                  style="Subtitle.TLabel", wraplength=390, justify="left").pack(anchor="w", pady=(4, 9))
+        ttk.Radiobutton(horizontal_card, text="Seleccionar edición horizontal",
+                        variable=self.workflow_var, value="horizontal",
+                        command=lambda: self._select_workflow("horizontal")).pack(anchor="w")
+
+        detail_title = ttk.Frame(workspace, style="App.TFrame")
+        detail_title.pack(fill="x", pady=(2, 7))
+        ttk.Label(detail_title, text="03  ·  AJUSTES DE EDICIÓN", style="Eyebrow.TLabel").pack(side="left")
+        ttk.Button(
+            detail_title, text="Instalar Ollama…",
+            command=lambda: webbrowser.open("https://ollama.com/download/windows")
+        ).pack(side="right", padx=(8, 0))
+        self.local_ai_button = ttk.Checkbutton(
+            detail_title, text="IA local (Ollama + Qwen2.5-VL 7B)",
             variable=self.local_ai_var
-        ).pack(side="left")
-        ttk.Button(ai_row, text="Configurar IA…", command=lambda: webbrowser.open("https://ollama.com/download/windows")).pack(side="right")
-
-        # Paso 2: dos decisiones grandes en vez de empezar con pestañas de ajustes.
-        ttk.Label(main, text="2  ·  ¿Qué quieres crear?", style="Section.TLabel").pack(anchor="w", pady=(3, 8))
-        choices = ttk.Frame(main, style="App.TFrame")
-        choices.pack(fill="x", pady=(0, 12))
-        vertical_card = ttk.LabelFrame(choices, text="SHORTS VERTICALES", padding=12)
-        vertical_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        ttk.Label(vertical_card, text="Varios clips cortos para formato 9:16.", wraplength=420).pack(anchor="w", pady=(0, 8))
-        ttk.Radiobutton(
-            vertical_card, text="Crear Shorts", variable=self.workflow_var,
-            value="Shorts verticales",
-            command=lambda: self._select_workflow("Shorts verticales")
-        ).pack(anchor="w")
-
-        horizontal_card = ttk.LabelFrame(choices, text="VÍDEO HORIZONTAL", padding=12)
-        horizontal_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        ttk.Label(horizontal_card, text="Limpiar silencios o preparar un montaje con mejores momentos.", wraplength=420).pack(anchor="w", pady=(0, 8))
-        ttk.Radiobutton(
-            horizontal_card, text="Editar vídeo horizontal", variable=self.workflow_var,
-            value="horizontal",
-            command=lambda: self._select_workflow("horizontal")
-        ).pack(anchor="w")
-
-        ttk.Label(main, text="3  ·  Ajustes", style="Section.TLabel").pack(anchor="w", pady=(1, 8))
-        self.options_host = ttk.Frame(main, style="App.TFrame")
+        )
+        self.local_ai_button.pack(side="right")
+        self.options_host = ttk.Frame(workspace, style="App.TFrame")
         self.options_host.pack(fill="x")
 
         self.vertical_options = ttk.Frame(self.options_host, style="App.TFrame")
-        profile = ttk.LabelFrame(self.vertical_options, text="Contenido y encuadre", padding=12)
+        profile = ttk.LabelFrame(self.vertical_options, text="CONTENIDO Y DISEÑO", padding=11)
         profile.pack(fill="x", pady=(0, 8))
         profile_row = ttk.Frame(profile)
         profile_row.pack(fill="x")
-        ttk.Label(profile_row, text="Tipo").pack(side="left", padx=(0, 8))
+        ttk.Label(profile_row, text="Tipo").pack(side="left", padx=(0, 7))
         ttk.Combobox(profile_row, textvariable=self.profile_var, state="readonly",
                      values=("Automático", "Gameplay", "Vlog", "General"), width=18).pack(side="left")
-        ttk.Label(profile_row, text="Diseño").pack(side="left", padx=(22, 8))
+        ttk.Label(profile_row, text="Encuadre").pack(side="left", padx=(18, 7))
         ttk.Combobox(profile_row, textvariable=self.layout_var, state="readonly",
-                     values=("Webcam arriba", "Webcam abajo", "Sin webcam"), width=24).pack(side="left")
-        ttk.Label(profile, text="Los diseños con webcam requieren una captura 2560×1440 con la webcam arriba a la izquierda y el gameplay a la derecha.", wraplength=900).pack(anchor="w", pady=(8, 0))
-
-        vertical_options_row = ttk.Frame(self.vertical_options, style="App.TFrame")
-        vertical_options_row.pack(fill="x", pady=(0, 8))
-        durations = ttk.LabelFrame(vertical_options_row, text="Duración de cada Short", padding=12)
+                     values=("Webcam arriba", "Webcam abajo", "Sin webcam"), width=21).pack(side="left")
+        ttk.Label(profile, text="Los diseños con webcam requieren una captura 2560×1440 con la cámara arriba a la izquierda y el juego a la derecha.",
+                  style="Subtitle.TLabel", wraplength=820).pack(anchor="w", pady=(7, 0))
+        vertical_row = ttk.Frame(self.vertical_options, style="App.TFrame")
+        vertical_row.pack(fill="x", pady=(0, 8))
+        durations = ttk.LabelFrame(vertical_row, text="DURACIÓN", padding=11)
         durations.pack(side="left", fill="both", expand=True, padx=(0, 5))
         for value in ("15–30 s", "20–45 s", "30–60 s"):
-            ttk.Radiobutton(durations, text=value, variable=self.duration_var, value=value).pack(anchor="w", pady=2)
-        count = ttk.LabelFrame(vertical_options_row, text="Cantidad", padding=12)
+            ttk.Radiobutton(durations, text=value, variable=self.duration_var, value=value).pack(anchor="w", pady=1)
+        count = ttk.LabelFrame(vertical_row, text="NÚMERO DE CLIPS", padding=11)
         count.pack(side="left", fill="both", expand=True, padx=(5, 0))
         for value in ("3", "5", "10", "Todos los buenos"):
-            ttk.Radiobutton(count, text=value, variable=self.count_var, value=value).pack(anchor="w", pady=2)
-
-        vertical_subs = ttk.LabelFrame(self.vertical_options, text="Subtítulos", padding=12)
-        vertical_subs.pack(fill="x")
-        ttk.Checkbutton(vertical_subs, text="Añadir subtítulos a los Shorts", variable=self.subtitle_var).pack(side="left")
-        ttk.Button(vertical_subs, text="Personalizar…", command=self.edit_subtitles).pack(side="right")
+            ttk.Radiobutton(count, text=value, variable=self.count_var, value=value).pack(anchor="w", pady=1)
+        subs = ttk.LabelFrame(self.vertical_options, text="SUBTÍTULOS", padding=11)
+        subs.pack(fill="x")
+        ttk.Checkbutton(subs, text="Añadir subtítulos a los Shorts",
+                        variable=self.subtitle_var).pack(side="left")
+        ttk.Button(subs, text="Personalizar aspecto", command=self.edit_subtitles).pack(side="right")
 
         self.horizontal_options = ttk.Frame(self.options_host, style="App.TFrame")
-        horizontal_mode = ttk.LabelFrame(self.horizontal_options, text="Tipo de edición", padding=12)
-        horizontal_mode.pack(fill="x", pady=(0, 8))
-        ttk.Radiobutton(horizontal_mode, text="Mejores momentos: crea un montaje con las partes más destacadas", variable=self.horizontal_mode_var, value="Mejores momentos horizontales").pack(anchor="w", pady=2)
-        ttk.Radiobutton(horizontal_mode, text="Limpiar silencios: elimina los tramos sin sonido y conserva el formato original", variable=self.horizontal_mode_var, value="Limpiar silencios del directo").pack(anchor="w", pady=2)
-
-        horizontal_profile = ttk.LabelFrame(self.horizontal_options, text="Contenido", padding=12)
-        horizontal_profile.pack(fill="x", pady=(0, 8))
-        for value, label in [("Automático", "Automático"), ("Gameplay", "Gameplay"), ("Vlog", "Vlog"), ("General", "General")]:
-            ttk.Radiobutton(horizontal_profile, text=label, variable=self.profile_var, value=value).pack(side="left", padx=(0, 14))
-
-        h_options = ttk.LabelFrame(self.horizontal_options, text="Montaje", padding=12)
-        h_options.pack(fill="x", pady=(0, 8))
-        hrow = ttk.Frame(h_options)
-        hrow.pack(fill="x", pady=3)
+        hmode = ttk.LabelFrame(self.horizontal_options, text="TIPO DE EDICIÓN", padding=11)
+        hmode.pack(fill="x", pady=(0, 8))
+        ttk.Radiobutton(hmode, text="Mejores momentos: crea un montaje con las partes más destacadas",
+                        variable=self.horizontal_mode_var,
+                        value="Mejores momentos horizontales").pack(anchor="w", pady=2)
+        ttk.Radiobutton(hmode, text="Limpiar silencios: conserva el formato original y elimina pausas largas",
+                        variable=self.horizontal_mode_var,
+                        value="Limpiar silencios del directo").pack(anchor="w", pady=2)
+        hprofile = ttk.LabelFrame(self.horizontal_options, text="PERFIL", padding=11)
+        hprofile.pack(fill="x", pady=(0, 8))
+        for value in ("Automático", "Gameplay", "Vlog", "General"):
+            ttk.Radiobutton(hprofile, text=value, variable=self.profile_var, value=value).pack(side="left", padx=(0, 14))
+        hopts = ttk.LabelFrame(self.horizontal_options, text="OPCIONES", padding=11)
+        hopts.pack(fill="x", pady=(0, 8))
+        hrow = ttk.Frame(hopts)
+        hrow.pack(fill="x")
         ttk.Label(hrow, text="Selección").pack(side="left")
-        ttk.Combobox(hrow, textvariable=self.horizontal_choice_var, state="readonly", values=("Automático", "Elegir manualmente"), width=20).pack(side="left", padx=(8, 20))
+        ttk.Combobox(hrow, textvariable=self.horizontal_choice_var, state="readonly",
+                     values=("Automático", "Elegir manualmente"), width=18).pack(side="left", padx=(8, 18))
         ttk.Label(hrow, text="Duración objetivo").pack(side="left")
-        ttk.Combobox(hrow, textvariable=self.target_minutes_var, state="readonly", values=("5", "10", "15", "20", "30", "45", "60"), width=6).pack(side="left", padx=8)
-        ttk.Checkbutton(h_options, text="Render rápido (NVENC P4; puede generar archivos mayores)", variable=self.horizontal_fast_var).pack(anchor="w", pady=(8, 0))
-
-        silence = ttk.LabelFrame(self.horizontal_options, text="Al limpiar silencios", padding=12)
+        ttk.Combobox(hrow, textvariable=self.target_minutes_var, state="readonly",
+                     values=("5", "10", "15", "20", "30", "45", "60"), width=6).pack(side="left", padx=8)
+        ttk.Checkbutton(hopts, text="Render rápido (NVENC P4; puede generar archivos mayores)",
+                        variable=self.horizontal_fast_var).pack(anchor="w", pady=(7, 0))
+        silence = ttk.LabelFrame(self.horizontal_options, text="AL LIMPIAR SILENCIOS", padding=11)
         silence.pack(fill="x", pady=(0, 8))
         srow = ttk.Frame(silence)
         srow.pack(fill="x")
         ttk.Label(srow, text="Umbral").pack(side="left")
-        ttk.Entry(srow, textvariable=self.silence_db_var, width=7).pack(side="left", padx=(5, 18))
-        ttk.Label(srow, text="Silencio mínimo (s)").pack(side="left")
-        ttk.Entry(srow, textvariable=self.silence_min_var, width=7).pack(side="left", padx=(5, 18))
-        ttk.Label(srow, text="Margen antes/después (s)").pack(side="left")
-        ttk.Entry(srow, textvariable=self.silence_padding_var, width=7).pack(side="left", padx=5)
+        ttk.Entry(srow, textvariable=self.silence_db_var, width=7).pack(side="left", padx=(6, 16))
+        ttk.Label(srow, text="Mínimo (s)").pack(side="left")
+        ttk.Entry(srow, textvariable=self.silence_min_var, width=7).pack(side="left", padx=(6, 16))
+        ttk.Label(srow, text="Margen (s)").pack(side="left")
+        ttk.Entry(srow, textvariable=self.silence_padding_var, width=7).pack(side="left", padx=(6, 0))
+        hsubs = ttk.LabelFrame(self.horizontal_options, text="SUBTÍTULOS", padding=11)
+        hsubs.pack(fill="x")
+        ttk.Checkbutton(hsubs, text="Crear ASS", variable=self.subtitle_var).pack(side="left")
+        ttk.Checkbutton(hsubs, text="Exportar también SRT para Premiere",
+                        variable=self.horizontal_srt_var).pack(side="left", padx=(18, 0))
+        ttk.Button(hsubs, text="Personalizar aspecto", command=self.edit_subtitles).pack(side="right")
 
-        horizontal_subs = ttk.LabelFrame(self.horizontal_options, text="Subtítulos", padding=12)
-        horizontal_subs.pack(fill="x")
-        ttk.Checkbutton(horizontal_subs, text="Crear ASS", variable=self.subtitle_var).pack(side="left")
-        ttk.Checkbutton(horizontal_subs, text="Exportar también SRT para Premiere", variable=self.horizontal_srt_var).pack(side="left", padx=(18, 0))
-        ttk.Button(horizontal_subs, text="Personalizar…", command=self.edit_subtitles).pack(side="right")
-
-        action = ttk.Frame(main, style="App.TFrame")
-        action.pack(fill="x", pady=(12, 4))
-        self.generate_button = ttk.Button(action, text="GENERAR SHORTS VERTICALES", command=self.start, style="Accent.TButton")
+        action = ttk.Frame(workspace, style="App.TFrame")
+        action.pack(fill="x", pady=(12, 8))
+        self.generate_button = ttk.Button(
+            action, text="CREAR SHORTS VERTICALES", command=self.start,
+            style="Accent.TButton"
+        )
         self.generate_button.pack(fill="x", ipady=7)
+        self.progress = ttk.Progressbar(
+            workspace, mode="determinate", maximum=100,
+            style="Horizontal.TProgressbar"
+        )
+        self.progress.pack(fill="x", pady=(4, 0))
+        ttk.Label(workspace, textvariable=self.status_var,
+                  style="Subtitle.TLabel").pack(anchor="w", pady=(4, 2))
 
-        self.progress = ttk.Progressbar(main, mode="determinate", maximum=100, style="Horizontal.TProgressbar")
-        self.progress.pack(fill="x", pady=(10, 0))
-        ttk.Label(main, textvariable=self.status_var, style="Subtitle.TLabel").pack(anchor="w", pady=(5, 3))
-        ttk.Label(main, text="Actividad", style="Section.TLabel").pack(anchor="w", pady=(6, 3))
-        self.log_box = tk.Text(main, height=8, wrap="word", state="disabled", font=("Cascadia Mono", 9), bg="#0a1322", fg="#cbd7e8", insertbackground="#e7edf7", selectbackground="#384869", relief="flat", padx=10, pady=8, highlightthickness=1, highlightbackground="#26354b")
-        self.log_box.pack(fill="both", expand=True, pady=(2, 0))
-
-        bottom = ttk.Frame(main, style="App.TFrame")
-        bottom.pack(fill="x", pady=(7, 0))
-        ttk.Button(bottom, text="Abrir carpeta de resultados", command=self.open_results).pack(side="right")
+        log_panel = ttk.LabelFrame(workspace, text="ACTIVIDAD DEL PROYECTO", padding=8)
+        log_panel.pack(fill="both", expand=True, pady=(6, 0))
+        self.log_box = tk.Text(log_panel, height=5, wrap="word", state="disabled",
+                               font=("Cascadia Mono", 9), bg=self.colors["field"],
+                               fg="#cbd7e8", insertbackground=self.colors["text"],
+                               selectbackground="#384869", relief="flat", padx=9, pady=7,
+                               highlightthickness=1, highlightbackground=self.colors["border"])
+        self.log_box.pack(fill="both", expand=True)
 
         self._select_workflow(self.workflow_var.get())
 
@@ -904,10 +980,14 @@ class ShortsAIApp:
         self.horizontal_options.pack_forget()
         if workflow == "horizontal":
             self.horizontal_options.pack(fill="x")
-            self.generate_button.configure(text="GENERAR VÍDEO HORIZONTAL")
+            self.generate_button.configure(text="CREAR VÍDEO HORIZONTAL")
+            self.nav_horizontal.configure(style="NavSelected.TButton")
+            self.nav_shorts.configure(style="Nav.TButton")
         else:
             self.vertical_options.pack(fill="x")
-            self.generate_button.configure(text="GENERAR SHORTS VERTICALES")
+            self.generate_button.configure(text="CREAR SHORTS VERTICALES")
+            self.nav_shorts.configure(style="NavSelected.TButton")
+            self.nav_horizontal.configure(style="Nav.TButton")
 
     def edit_subtitles(self):
         updated = open_editor(self.root, self.subtitle_style)
