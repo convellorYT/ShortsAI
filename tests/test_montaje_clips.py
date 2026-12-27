@@ -1,8 +1,13 @@
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+# Running this file directly sets sys.path[0] to tests/, not the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 
 from edicion_horizontal import ffmpeg_executable, ffprobe_executable
 from montaje_clips import montar_clips, parse_ai_order
