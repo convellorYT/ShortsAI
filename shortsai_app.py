@@ -594,9 +594,9 @@ def finalizar_video_horizontal(base_video, output_video, words, style, include_t
     return output_video
 
 
-def append_vertical_outro(output_path, log_callback):
-    """Añade fundido a negro y la pantalla final de YouTube a un Short vertical."""
-    outro_image = APP_DIR / "outro_youtube.webp"
+def append_vertical_outro(output_path, outro_image, log_callback):
+    """Añade fundido a negro y una imagen elegida por el usuario al final del Short."""
+    outro_image = Path(outro_image).expanduser()
     if not outro_image.is_file():
         raise RuntimeError(f"No se encuentra la imagen de pantalla final: {outro_image}")
     duration, _, _ = probe_video(output_path)
@@ -628,7 +628,7 @@ def append_vertical_outro(output_path, log_callback):
             pass
 
 
-def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None, youtube_outro=True):
+def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None, youtube_outro_image=None):
     start, end = candidate["start"], candidate["end"]
     duration = end - start
     ffmpeg = ffmpeg_path()
@@ -670,8 +670,8 @@ def render_video(video, candidate, number, output_path, layout, subtitles, trans
     command.append(str(output_path))
     log_callback(f"Renderizando Short {number}: {start:.1f}s–{end:.1f}s")
     run_command(command, log_callback)
-    if youtube_outro:
-        append_vertical_outro(output_path, log_callback)
+    if youtube_outro_image:
+        append_vertical_outro(output_path, youtube_outro_image, log_callback)
 
 
 class ShortsAIApp:
@@ -694,7 +694,8 @@ class ShortsAIApp:
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
-        self.youtube_outro_var = tk.BooleanVar(value=True)
+        self.youtube_outro_var = tk.BooleanVar(value=False)
+        self.youtube_outro_image_var = tk.StringVar(value="")
         self.horizontal_srt_var = tk.BooleanVar(value=False)
         self.horizontal_fast_var = tk.BooleanVar(value=False)
         self.subtitle_style = load_settings()
@@ -1012,7 +1013,8 @@ class ShortsAIApp:
         v_subs = ttk.LabelFrame(self.vertical_options, text="SUBTÍTULOS", padding=9)
         v_subs.pack(fill="x")
         ttk.Checkbutton(v_subs, text="Añadir subtítulos", variable=self.subtitle_var).pack(side="left")
-        ttk.Checkbutton(v_subs, text="Pantalla final de YouTube", variable=self.youtube_outro_var).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(v_subs, text="Pantalla final personalizada", variable=self.youtube_outro_var).pack(side="left", padx=(12, 0))
+        ttk.Button(v_subs, text="Elegir imagen…", command=self.choose_youtube_outro).pack(side="left", padx=(6, 0))
         ttk.Button(v_subs, text="Personalizar…", command=self.edit_subtitles).pack(side="right")
 
         self.horizontal_options = ttk.Frame(self.options_host, style="App.TFrame")
@@ -1282,6 +1284,20 @@ class ShortsAIApp:
         if self.input_files:
             self.log(f"Clips en el proyecto: {len(self.input_files)}")
 
+    def choose_youtube_outro(self):
+        selected = filedialog.askopenfilename(
+            title="Seleccionar imagen para el final del Short",
+            filetypes=[
+                ("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp"),
+                ("Todos los archivos", "*.*"),
+            ],
+        )
+        if not selected:
+            return
+        self.youtube_outro_image_var.set(selected)
+        self.youtube_outro_var.set(True)
+        self.log(f"Imagen de pantalla final seleccionada: {selected}")
+
     def choose_output_dir(self):
         current = Path(self.output_dir_var.get()).expanduser()
         initial = current if current.is_dir() else (current.parent if current.parent.is_dir() else Path.home())
@@ -1338,7 +1354,7 @@ class ShortsAIApp:
             "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
             "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
-            "subtitles": self.subtitle_var.get(), "youtube_outro": self.youtube_outro_var.get(), "duration": self.duration_var.get(),
+            "subtitles": self.subtitle_var.get(), "youtube_outro_image": self.youtube_outro_image_var.get() if self.youtube_outro_var.get() else "", "duration": self.duration_var.get(),
             "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
             "horizontal_srt": self.horizontal_srt_var.get(),
             "horizontal_fast": self.horizontal_fast_var.get(),
@@ -1447,7 +1463,7 @@ class ShortsAIApp:
             (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
-                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"], settings.get("youtube_outro", True))
+                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"], settings.get("youtube_outro_image"))
             self.log("Proceso finalizado correctamente.")
             self.log(f"Carpeta de resultados: {clips_dir}")
             self.events.put(("done", str(clips_dir)))
