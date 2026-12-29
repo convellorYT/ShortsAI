@@ -388,7 +388,7 @@ def rank_candidates_with_local_ai(candidates, video, output_count, log_callback,
     """Pide a Ollama que evalúe contexto narrativo y visual de candidatos."""
     check_local_ai(model_name)
     ranked = []
-    batch_size = 8
+    batch_size = 2
     for offset in range(0, len(candidates), batch_size):
         batch = candidates[offset:offset + batch_size]
         messages = [{
@@ -440,8 +440,17 @@ def rank_candidates_with_local_ai(candidates, video, output_count, log_callback,
             with urllib.request.urlopen(request, timeout=900) as response:
                 result = json.loads(response.read().decode("utf-8"))
             answer = json.loads(result.get("message", {}).get("content", "{}"))
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                detail = ""
+            message = f"Ollama respondió HTTP {exc.code} ({exc.reason})."
+            if detail:
+                message += f" Detalle: {detail[:2000]}"
+            raise RuntimeError(f"Ollama no pudo evaluar los candidatos: {message}") from exc
         except Exception as exc:
-            raise RuntimeError(f"Ollama no pudo evaluar los candidatos: {exc}") from exc
+            raise RuntimeError(f"Ollama no pudo evaluar los candidatos ({type(exc).__name__}): {exc}") from exc
         for item in answer.get("items", []):
             try:
                 index = int(item["id"]) - 1
