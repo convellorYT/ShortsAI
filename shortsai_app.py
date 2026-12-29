@@ -606,7 +606,7 @@ def append_vertical_outro(output_path, outro_image, log_callback):
         ffmpeg_path(), "-y", "-i", str(output_path),
         "-loop", "1", "-framerate", str(FPS), "-t", "3", "-i", str(outro_image),
         "-filter_complex",
-        f"[0:v]fade=t=out:st={fade_start:.3f}:d=0.7,format=yuv420p[v0];"
+        f"[0:v]fade=t=out:st={fade_start:.3f}:d=0.7,setsar=1,format=yuv420p[v0];"
         "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
         "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
         "trim=duration=3,setpts=PTS-STARTPTS[v1];"
