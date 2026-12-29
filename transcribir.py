@@ -71,7 +71,7 @@ def _timestamp_srt(seconds):
 
 
 def transcribir_video(video, output_dir, log_callback=print, model_size="small", language=None,
-                     audio_stream_index=1, ffmpeg_executable=None):
+                     audio_stream_index=None, ffmpeg_executable=None):
     """Transcribe el vídeo entero. Devuelve (segmentos, info)."""
     video = Path(video)
     output_dir = Path(output_dir)
@@ -93,6 +93,32 @@ def transcribir_video(video, output_dir, log_callback=print, model_size="small",
             ffmpeg = str(candidate)
     if not ffmpeg:
         raise RuntimeError("No encuentro FFmpeg para extraer la pista de voz.")
+    # Selección automática por contenido: las grabaciones OBS horizontales
+    # suelen llevar juego en la pista 1 y micrófono en la 2; un Short ya editado
+    # normalmente solo tiene una pista final. Si no se indica explícitamente,
+    # usar la segunda cuando exista y la primera cuando sea una sola.
+    if audio_stream_index is None:
+        ffprobe = str(Path(ffmpeg).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe"))
+        if not Path(ffprobe).is_file():
+            import shutil
+            ffprobe = shutil.which("ffprobe")
+        audio_count = 0
+        if ffprobe:
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-select_streams", "a", "-show_entries",
+                 "stream=index", "-of", "json", str(video)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
+            )
+            if probe.returncode == 0:
+                try:
+                    audio_count = len(json.loads(probe.stdout).get("streams", []))
+                except (ValueError, TypeError):
+                    audio_count = 0
+        audio_stream_index = 1 if audio_count >= 2 else 0
+        log_callback(
+            f"Audio detectado: {audio_count} pista(s). "
+            f"Se usará la pista {audio_stream_index + 1} para transcribir."
+        )
     audio_path = output_dir / "audio_voz_transcripcion.wav"
     extract = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
                "-map", f"0:a:{int(audio_stream_index)}", "-vn", "-ac", "1", "-ar", "16000",
