@@ -594,7 +594,41 @@ def finalizar_video_horizontal(base_video, output_video, words, style, include_t
     return output_video
 
 
-def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None):
+def append_vertical_outro(output_path, log_callback):
+    """Añade fundido a negro y la pantalla final de YouTube a un Short vertical."""
+    outro_image = APP_DIR / "outro_youtube.webp"
+    if not outro_image.is_file():
+        raise RuntimeError(f"No se encuentra la imagen de pantalla final: {outro_image}")
+    duration, _, _ = probe_video(output_path)
+    temporary = output_path.with_name(output_path.stem + "_outro_tmp.mp4")
+    fade_start = max(0.0, duration - 0.7)
+    command = [
+        ffmpeg_path(), "-y", "-i", str(output_path),
+        "-loop", "1", "-framerate", str(FPS), "-t", "3", "-i", str(outro_image),
+        "-filter_complex",
+        f"[0:v]fade=t=out:st={fade_start:.3f}:d=0.7,format=yuv420p[v0];"
+        "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
+        "trim=duration=3,setpts=PTS-STARTPTS[v1];"
+        "[v0][v1]concat=n=2:v=1:a=0[v]",
+        "-map", "[v]", "-map", "0:a?", "-af", "apad=pad_dur=3",
+        "-t", f"{duration + 3.0:.3f}", "-r", str(FPS),
+        "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", str(temporary)
+    ]
+    try:
+        log_callback("Añadiendo fundido y pantalla final de YouTube...")
+        run_command(command, log_callback)
+        os.replace(temporary, output_path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def render_video(video, candidate, number, output_path, layout, subtitles, transcript, log_callback, subtitle_style=None, youtube_outro=True):
     start, end = candidate["start"], candidate["end"]
     duration = end - start
     ffmpeg = ffmpeg_path()
@@ -636,6 +670,8 @@ def render_video(video, candidate, number, output_path, layout, subtitles, trans
     command.append(str(output_path))
     log_callback(f"Renderizando Short {number}: {start:.1f}s–{end:.1f}s")
     run_command(command, log_callback)
+    if youtube_outro:
+        append_vertical_outro(output_path, log_callback)
 
 
 class ShortsAIApp:
@@ -658,6 +694,7 @@ class ShortsAIApp:
         self.profile_var = tk.StringVar(value="Automático")
         self.layout_var = tk.StringVar(value="Webcam arriba")
         self.subtitle_var = tk.BooleanVar(value=True)
+        self.youtube_outro_var = tk.BooleanVar(value=True)
         self.horizontal_srt_var = tk.BooleanVar(value=False)
         self.horizontal_fast_var = tk.BooleanVar(value=False)
         self.subtitle_style = load_settings()
@@ -975,6 +1012,7 @@ class ShortsAIApp:
         v_subs = ttk.LabelFrame(self.vertical_options, text="SUBTÍTULOS", padding=9)
         v_subs.pack(fill="x")
         ttk.Checkbutton(v_subs, text="Añadir subtítulos", variable=self.subtitle_var).pack(side="left")
+        ttk.Checkbutton(v_subs, text="Pantalla final de YouTube", variable=self.youtube_outro_var).pack(side="left", padx=(12, 0))
         ttk.Button(v_subs, text="Personalizar…", command=self.edit_subtitles).pack(side="right")
 
         self.horizontal_options = ttk.Frame(self.options_host, style="App.TFrame")
@@ -1300,7 +1338,7 @@ class ShortsAIApp:
             "target_minutes": self.target_minutes_var.get(), "silence_db": self.silence_db_var.get(),
             "silence_min": self.silence_min_var.get(), "silence_padding": self.silence_padding_var.get(),
             "profile": self.profile_var.get(), "layout": self.layout_var.get(),
-            "subtitles": self.subtitle_var.get(), "duration": self.duration_var.get(),
+            "subtitles": self.subtitle_var.get(), "youtube_outro": self.youtube_outro_var.get(), "duration": self.duration_var.get(),
             "count": self.count_var.get(), "subtitle_style": dict(self.subtitle_style),
             "horizontal_srt": self.horizontal_srt_var.get(),
             "horizontal_fast": self.horizontal_fast_var.get(),
@@ -1409,7 +1447,7 @@ class ShortsAIApp:
             (workdir / "candidatos_clips.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
             for index, candidate in enumerate(candidates, 1):
                 output = clips_dir / f"Short_{index:02}.mp4"
-                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"])
+                render_video(video, candidate, index, output, settings["layout"], settings["subtitles"], transcript, self.log, settings["subtitle_style"], settings.get("youtube_outro", True))
             self.log("Proceso finalizado correctamente.")
             self.log(f"Carpeta de resultados: {clips_dir}")
             self.events.put(("done", str(clips_dir)))
