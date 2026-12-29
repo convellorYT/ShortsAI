@@ -1342,7 +1342,7 @@ class ShortsAIApp:
                 renderizar_intervalos(video, tramos, base_output, self.log, fast_mode=settings.get("horizontal_fast", False))
                 if settings["subtitles"] or settings["horizontal_srt"]:
                     self.log("Transcribiendo el vídeo editado para sincronizar los subtítulos...")
-                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
+                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_limpia", self.log, model_size="small", language="es", audio_stream_index=None, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
                     finalizar_video_horizontal(base_output, output, final_transcript, settings["subtitle_style"], settings["subtitles"], settings["horizontal_srt"], output.with_suffix(".ass"), self.log)
                 self.log("Proceso finalizado correctamente.")
@@ -1350,7 +1350,7 @@ class ShortsAIApp:
                 self.events.put(("done", str(workdir)))
                 return
 
-            transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
+            transcript, info = transcribir_video(video, workdir, self.log, model_size="small", language="es", audio_stream_index=None, ffmpeg_executable=ffmpeg_path())
             cantidad = "Todos los buenos" if mode == "Mejores momentos horizontales" else settings["count"]
             if settings.get("local_ai", True):
                 if mode == "Mejores momentos horizontales":
@@ -1366,7 +1366,7 @@ class ShortsAIApp:
                     candidates, video, cantidad, self.log
                 )
             else:
-                senales = analizar_senales(video, duration, workdir, self.log, audio_stream_index=1)
+                senales = analizar_senales(video, duration, workdir, self.log, audio_stream_index=None)
                 candidates = select_clips(
                     transcript, duration, settings["profile"], settings["duration"],
                     cantidad, self.log, senales
@@ -1391,7 +1391,7 @@ class ShortsAIApp:
                 self.events.put(("progress", (0.0, 0.0)))
                 renderizar_intervalos(video, selected_intervals, base_output, self.log, fast_mode=settings.get("horizontal_fast", False))
                 if settings["subtitles"] or settings["horizontal_srt"]:
-                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=1, ffmpeg_executable=ffmpeg_path())
+                    final_transcript, _ = transcribir_video(base_output, workdir / "transcripcion_compilacion", self.log, model_size="small", language="es", audio_stream_index=None, ffmpeg_executable=ffmpeg_path())
                     words = flatten_words(final_transcript)
                     finalizar_video_horizontal(base_output, output, final_transcript, settings["subtitle_style"], settings["subtitles"], settings["horizontal_srt"], output.with_suffix(".ass"), self.log)
                 self.events.put(("done", str(workdir)))
@@ -1464,7 +1464,7 @@ class ShortsAIApp:
             self.log("Transcribiendo el montaje para generar los subtítulos solicitados...")
             transcript, _ = transcribir_video(
                 base_output, workdir / "transcripcion_montaje", self.log,
-                model_size="small", language="es", audio_stream_index=1,
+                model_size="small", language="es", audio_stream_index=None,
                 ffmpeg_executable=ffmpeg_path()
             )
             finalizar_video_horizontal(
